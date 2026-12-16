@@ -174,27 +174,9 @@ pub const DESCRIBED: &[(&str, &str)] = &[
     ("readerFont", "must be serif or sans"),
 ];
 
-pub const EXCLUDED: &[&str] = &[
-    "customSearchUrl",
-    "newTabUrl",
-    "customSearchEngines",
-    "customSiteSearches",
-    "extensionSearchEngines",
-    "allowJavaScriptFromAppleEvents",
-    "cliControl",
-    "cliPrivateWindows",
-    "defaultProfileId",
-    "engineMode",
-    "pageEngine",
-    "websiteEngines",
-    "protectedVideoInWebKit",
-    "offerWebKitForProtectedVideo",
-    "engineSwitchKeepsPage",
-    "engineSwitchAsksAboutUnsavedWork",
-    "engineSwitchCarriesSiteData",
-    "showCliPill",
-    "webKitFraudWarnings",
-];
+mod excluded;
+
+pub use excluded::EXCLUDED;
 
 #[derive(Debug, Default, PartialEq)]
 pub struct ConfigSettings {
