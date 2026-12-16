@@ -182,6 +182,7 @@ pub const EXCLUDED: &[&str] = &[
     "extensionSearchEngines",
     "allowJavaScriptFromAppleEvents",
     "cliControl",
+    "cliPrivateWindows",
     "defaultProfileId",
     "engineMode",
     "pageEngine",
