@@ -34,24 +34,19 @@ public final class LiveOnboardingSettings: OnboardingSettings {
     case .blockingAds: .blockingAds
     case .blockingTrackers: .blockingTrackers
     case .blockingCookieBanners: .blockingCookieBanners
-    case .telemetrySharing: .telemetrySharing
     case .finishedOnboarding: .finishedOnboarding
     }
   }
 
   public func value(for key: OnboardingSettingKey) -> Bool {
     _ = revision
-    switch runtime.client?.settings.get(key: Self.coreKey(key)) {
-    case .bool(let on): return on
-    case .text(let raw) where key == .telemetrySharing: return raw == "on"
-    default: return key.defaultValue
-    }
+    guard case .bool(let on) = runtime.client?.settings.get(key: Self.coreKey(key)) else { return key.defaultValue }
+    return on
   }
 
   public func set(_ key: OnboardingSettingKey, to value: Bool) {
     guard let client = runtime.client else { return }
-    let stored: SettingValue = key == .telemetrySharing ? .text(value ? "on" : "off") : .bool(value)
-    try? client.settings.set(key: Self.coreKey(key), value: stored)
+    try? client.settings.set(key: Self.coreKey(key), value: .bool(value))
     if key == .finishedOnboarding, value { startedFromSettings = false }
     revision &+= 1
   }

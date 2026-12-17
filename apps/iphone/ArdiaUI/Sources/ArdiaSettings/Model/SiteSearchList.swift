@@ -34,8 +34,8 @@ nonisolated public struct SiteSearchDraft: Hashable, Sendable, Identifiable {
 
 nonisolated public enum SiteSearchCopy {
   public static let title = String(localized: "Site Searches")
-  public static let couldNotSave = String(localized: "Ardia couldn’t save this site search. Try again.")
-  public static let couldNotRemove = String(localized: "Ardia couldn’t remove this site search. Try again.")
+  public static let couldNotSave = String(localized: "Eldeea couldn’t save this site search. Try again.")
+  public static let couldNotRemove = String(localized: "Eldeea couldn’t remove this site search. Try again.")
   public static let footer = String(localized: "Type a shortcut and a space in the address bar to search that site.")
   public static let urlFooter = String(localized: "Put %s where your search words go, like https://example.com/search?q=%s.")
 

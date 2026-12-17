@@ -70,8 +70,8 @@ struct PageMenuSheet: View {
     return VStack(spacing: PageMenuLayout.spacing) {
       NavCapsule(facts: facts, feedback: feedback, run: run)
       PageMenuTiles(isEnabled: facts.isWebPage, isPrivate: facts.isPrivate, run: tile)
-      ForEach(Array(groups.enumerated()), id: \.offset) { index, rows in
-        MenuGroup(rows: rows, isLast: index == groups.count - 1, run: run, confirmTranslate: { translate(facts) }, openSite: { run(.allSiteSettings) })
+      ForEach(Array(groups.enumerated()), id: \.offset) { _, rows in
+        MenuGroup(rows: rows, run: run, confirmTranslate: { translate(facts) }, openSite: { run(.allSiteSettings) })
       }
     }
   }

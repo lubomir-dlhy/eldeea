@@ -160,7 +160,7 @@ settings! {
     AdaptiveDarkSites = "browsing.adaptiveDarkSites", Kind::Pattern(adaptive_dark_sites), SettingValue::Text("{}".into());
     SwipeNavigation = "browsing.swipeNavigation", Kind::Choice(SWIPE), SettingValue::Text("screenEdges".into());
     AppLinks = "browsing.appLinks", Kind::Choice(APP_LINKS), SettingValue::Text("app".into());
-    SearchSuggestions = "browsing.searchSuggestions", Kind::Flag, SettingValue::Bool(true);
+    SearchSuggestions = "browsing.searchSuggestions", Kind::Flag, SettingValue::Bool(false);
     SearchEngine = "browsing.searchEngine", Kind::Pattern(engine_id), SettingValue::Text("google".into());
     CustomSiteSearches = "search.customSiteSearches", Kind::Pattern(custom_site_searches), SettingValue::Text("[]".into());
     CollapseBottomBar = "settings.collapseBottomBar", Kind::OptionalFlag, SettingValue::Bool(true);
@@ -194,6 +194,7 @@ settings! {
     MediaSkipSeconds = "media.skipSeconds", Kind::Choice(SKIP_SECONDS), SettingValue::Text("15".into());
     ClearDataOnExit = "privacy.clearDataOnExit", Kind::Flag, SettingValue::Bool(false);
     ClearDataOnExitPending = "privacy.clearDataOnExitPending", Kind::Flag, SettingValue::Bool(false);
+    LockIncognito = "privacy.lockIncognito", Kind::Flag, SettingValue::Bool(false);
     HiddenHistory = "library.hiddenHistory", Kind::Json { longest: 256 * 1024 }, SettingValue::Unset;
     BlockingEnabled = "blocking.enabled", Kind::Flag, SettingValue::Bool(true);
     BlockingAds = "blocking.ads", Kind::Flag, SettingValue::Bool(true);

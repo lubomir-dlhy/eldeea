@@ -2,8 +2,8 @@ import AppIntents
 import Foundation
 
 public struct OpenURLInArdiaIntent: AppIntent {
-  public static let title: LocalizedStringResource = "Open in Ardia"
-  public static let description = IntentDescription("Opens a web page in a new tab in Ardia.")
+  public static let title: LocalizedStringResource = "Open in Eldeea"
+  public static let description = IntentDescription("Opens a web page in a new tab in Eldeea.")
   public static let supportedModes: IntentModes = .foreground
   public static let isDiscoverable = false
 
@@ -11,7 +11,7 @@ public struct OpenURLInArdiaIntent: AppIntent {
   public var url: URL
 
   public static var parameterSummary: some ParameterSummary {
-    Summary("Open \(\.$url) in Ardia")
+    Summary("Open \(\.$url) in Eldeea")
   }
 
   public init() {}

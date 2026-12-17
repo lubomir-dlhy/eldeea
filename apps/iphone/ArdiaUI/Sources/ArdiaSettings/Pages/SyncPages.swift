@@ -33,7 +33,7 @@ struct SyncPage: View {
         } header: {
           Text("Passwords Are Still on This iPhone")
         } footer: {
-          Text("Ardia couldn’t remove your Mac’s passwords from this iPhone. Try again to remove them.")
+          Text("Eldeea couldn’t remove your Mac’s passwords from this iPhone. Try again to remove them.")
         }
       }
       if off { whatYouGet }
@@ -341,7 +341,7 @@ struct ScannerCover: View {
         }
         .padding(.vertical, Spacing.large)
       case .denied:
-        message(String(localized: "Allow Camera Access"), detail: String(localized: "Ardia needs the camera to scan the code on your Mac."), systemImage: "gearshape", action: String(localized: "Open Settings")) {
+        message(String(localized: "Allow Camera Access"), detail: String(localized: "Eldeea needs the camera to scan the code on your Mac."), systemImage: "gearshape", action: String(localized: "Open Settings")) {
           if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
         }
       case .unavailable:

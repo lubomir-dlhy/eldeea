@@ -37,7 +37,7 @@ nonisolated public struct PageFailure: Hashable, Sendable {
   public static let crashedTitle = String(localized: "This Webpage Stopped Working")
   public static let defaultMessage = String(localized: "Something went wrong while loading this page. Try again.")
   public static let untrustedDetails = String(
-    localized: "Ardia warns you when a website has a certificate that isn’t valid. This may happen if the website is misconfigured or an attacker has compromised your connection."
+    localized: "Eldeea warns you when a website has a certificate that isn’t valid. This may happen if the website is misconfigured or an attacker has compromised your connection."
   )
 
   public static let crashed = PageFailure(

@@ -77,9 +77,6 @@ public final class LivePageMenuSource: PageMenuSource {
     let display = runtime.displayUrl(tab.url)
     let host = display.hostUnicode.isEmpty ? display.host : display.hostUnicode
     let isWeb = tab.url.hasPrefix("https://") || tab.url.hasPrefix("http://")
-    let pageURL = info?.url ?? URL(string: tab.url)
-    if !tab.isPrivate, let pageURL, let chosen = PageTranslation.chosenLanguage(in: pageURL) { translation.remember(chosen) }
-    let language = translation.target
     var facts = PageMenuFacts(
       url: info?.url?.absoluteString ?? tab.url,
       title: info?.title ?? tab.title,
@@ -92,9 +89,7 @@ public final class LivePageMenuSource: PageMenuSource {
       summarizeOffered: info?.canSummarize ?? false,
       canPrint: info?.canPrint ?? false,
       canAddToHomeScreen: canAddToHomeScreen,
-      translateLanguage: PageTranslation.displayName(of: language),
-      translateOffered: isWeb && tab.hasPage,
-      translateAsks: PageTranslation.asks(isPrivate: tab.isPrivate, confirmed: translation.confirmed),
+      translateOffered: false,
       offersPasswords: false,
       sync: tab.isPrivate ? .notOffered : pageSync(url: tab.url),
       site: SiteFacts(
@@ -142,7 +137,7 @@ public final class LivePageMenuSource: PageMenuSource {
       let sync = sync
       Task {
         let sent = await sync.send(url: tab.url, title: tab.title, to: deviceID, profile: profile)
-        if !sent { model.toasts.show(Toast(key: "send-failed", title: "Ardia couldn’t send this page.", tone: .warning, outcome: .error)) }
+        if !sent { model.toasts.show(Toast(key: "send-failed", title: "Eldeea couldn’t send this page.", tone: .warning, outcome: .error)) }
       }
     case .setBlockers(let on):
       guard let tab = model.selectedTab, let client = runtime.client else { return }
@@ -155,7 +150,7 @@ public final class LivePageMenuSource: PageMenuSource {
     case .fillPassword:
       model.send(.present(.passwordsPicker))
     case .translate:
-      translate()
+      break
     case .addToHomeScreen:
       guard let tab = model.selectedTab, !tab.isPrivate else { return }
       commands?.share()
@@ -175,6 +170,10 @@ public final class LivePageMenuSource: PageMenuSource {
       commands?.startHidingItems()
     case .showHiddenItems:
       commands?.showHiddenItems()
+    case .hardReload:
+      commands?.hardReload()
+    case .clearSiteData(let scope):
+      commands?.clearSiteData(scope)
     case .toggleReadingList:
       toggleReadingList()
     case .openInDefaultBrowser:
@@ -230,19 +229,6 @@ public final class LivePageMenuSource: PageMenuSource {
             tone: .warning, outcome: .error))
       }
     }
-  }
-
-  private func translate() {
-    guard let model, let tab = model.selectedTab else { return }
-    let current = model.pageCommands?.pageInfo?.url ?? URL(string: tab.url)
-    guard let page = current, let target = PageTranslation.url(translating: page, into: translation.target) else { return }
-    if !tab.isPrivate { translation.confirm() }
-    let id = tab.id
-    guard let webTab = web.existingTab(id) else {
-      if let validated = try? runtime.validateExternalUrl(target.absoluteString, source: .page) { model.openPage(validated) }
-      return
-    }
-    webTab.load(target)
   }
 
   private func pin() {

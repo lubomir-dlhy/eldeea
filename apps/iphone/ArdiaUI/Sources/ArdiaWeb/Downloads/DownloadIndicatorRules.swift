@@ -86,8 +86,8 @@ nonisolated public enum DownloadFailureReason: String, Hashable, Sendable, CaseI
     case .noFile: String(localized: "The site didn’t send the file.")
     case .insecureRedirect: String(localized: "The site moved it to an insecure address.")
     case .tooManyRedirects: String(localized: "The site kept redirecting.")
-    case .unsupported: String(localized: "Ardia can’t save this kind of link.")
-    case .cannotWrite: String(localized: "Ardia couldn’t write it to Downloads.")
+    case .unsupported: String(localized: "Eldeea can’t save this kind of link.")
+    case .cannotWrite: String(localized: "Eldeea couldn’t write it to Downloads.")
     case .outOfSpace: String(localized: "Your phone is out of space.")
     case .cancelled: ""
     }

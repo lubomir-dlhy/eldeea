@@ -21,6 +21,10 @@ public final class AppModel {
   public var isMiniPlayerShowing = false
   public var miniPlayerDock = MiniPlayerDock.resting
   public var miniPlayerEverySpace = false
+  public var lockIncognito = false {
+    didSet { if !lockIncognito { incognitoLocked = false } }
+  }
+  public private(set) var incognitoLocked = false
   public var spaceScope = SpaceScope.unsplit
   public var syncedLook: SpaceLook = .defaultLook
   public var chosenLook: SpaceLook?
@@ -159,7 +163,8 @@ public final class AppModel {
   @discardableResult
   public func openPage(_ url: ValidatedUrl, isPrivate: Bool = false) -> Bool {
     do {
-      tabs = try core.apply(.open(url: url.url, isPrivate: isPrivate, fromAnotherApp: url.fromAnotherApp), nowMs: wallClockMs())
+      let space = !isPrivate && spaceScope.isSplit && spaceScope.current != spaceScope.defaultId ? spaceScope.current : nil
+      tabs = try core.apply(.open(url: url.url, isPrivate: isPrivate, fromAnotherApp: url.fromAnotherApp, spaceId: space), nowMs: wallClockMs())
       send(.showSelectedTab(hasPage: true))
       return true
     } catch {
@@ -324,6 +329,7 @@ public final class AppModel {
     scenePhase = phase
     switch phase {
     case .background:
+      if lockIncognito, tabs.tabs.contains(where: \.isPrivate) { incognitoLocked = true }
       linkEpoch += 1
       checkpoint(named: "ardia.checkpoint")
     case .active where previous == .background:
@@ -331,6 +337,10 @@ public final class AppModel {
     default:
       break
     }
+  }
+
+  public func unlockIncognito() {
+    incognitoLocked = false
   }
 
   public func protectedDataWillBecomeUnavailable() {

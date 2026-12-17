@@ -55,7 +55,7 @@ public struct VoiceSearchRoot: View {
     case .denied:
       VStack(spacing: Spacing.small) {
         Text("Speech and Mic permissions required.").font(.title2.weight(.semibold))
-        Text("Allow Microphone and Speech Recognition for Ardia in Settings to search with your voice.")
+        Text("Allow Microphone and Speech Recognition for Eldeea in Settings to search with your voice.")
           .font(.body)
           .foregroundStyle(.white.opacity(0.8))
       }
@@ -108,9 +108,6 @@ public struct VoiceSearchRoot: View {
           Button("Try Again", systemImage: "mic.fill") { Task { await voice.start() } }
         } else {
           Button("Search", systemImage: "magnifyingglass") { search() }
-          if SearchInput.typed(voice.transcript).count >= 3 {
-            Button("Browse for Me", systemImage: "sparkle.magnifyingglass") { browseForMe() }
-          }
         }
       }
     }
@@ -126,13 +123,6 @@ public struct VoiceSearchRoot: View {
     guard let url = query.searchURL(for: text) else { return }
     model.send(.dismissCover)
     model.openPage(url, isPrivate: model.isIncognito)
-  }
-
-  private func browseForMe() {
-    let text = SearchInput.typed(voice.transcript)
-    voice.cancel()
-    guard BrowseForMeRequests.shared.browse(text, isPrivate: model.isIncognito) else { return }
-    model.send(.presentCover(.browseForMe))
   }
 
   private func dismiss() {

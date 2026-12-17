@@ -106,14 +106,23 @@ public final class WebSession {
   }
 
   public func tab(for core: CoreTab) -> WebTab {
-    if let existing = tabs[core.id] { return existing }
+    if let existing = tabs[core.id] {
+      existing.moveToSpace(storeSpace(of: core))
+      return existing
+    }
     let url = NavigationPolicy.pageLink(core.url)
-    let tab = WebTab(id: core.id, isPrivate: core.isPrivate, url: url, title: core.title, session: self)
+    let tab = WebTab(id: core.id, isPrivate: core.isPrivate, url: url, title: core.title, session: self, spaceID: storeSpace(of: core))
     tabs[core.id] = tab
     return tab
   }
 
   public func existingTab(_ id: String) -> WebTab? { tabs[id] }
+
+  private func storeSpace(of core: CoreTab) -> String? {
+    guard !core.isPrivate, let scope = model?.spaceScope, scope.defaultId != nil else { return nil }
+    let space = scope.space(of: core)
+    return space == scope.defaultId ? nil : space
+  }
 
   func adoptPeek(_ tab: WebTab, as id: String) {
     tab.becomeTab(id: id)
@@ -253,9 +262,9 @@ public final class WebSession {
     liveTab?.setInsets(top: top, bottom: bottom)
   }
 
-  func configuration(isPrivate: Bool) -> WKWebViewConfiguration {
+  func configuration(isPrivate: Bool, spaceID: String? = nil) -> WKWebViewConfiguration {
     let configuration = WKWebViewConfiguration()
-    configuration.websiteDataStore = isPrivate ? privateDataStore() : .default()
+    configuration.websiteDataStore = isPrivate ? privateDataStore() : SpaceDataStores.store(for: spaceID)
     configuration.userContentController = WKUserContentController()
     configuration.applicationNameForUserAgent = Self.applicationName
     configuration.defaultWebpagePreferences.preferredContentMode = .mobile
@@ -419,7 +428,7 @@ extension WebSession {
     let vault = loginVault
     Task { [weak self] in
       let saved = await vault.save(origin: pending.origin, username: pending.username, password: pending.password)
-      if saved { self?.haptics?.play(.success) } else { self?.model?.toasts.show(Toast(key: "password-save-failed", title: "Ardia couldn’t save this password.", tone: .warning, outcome: .error)) }
+      if saved { self?.haptics?.play(.success) } else { self?.model?.toasts.show(Toast(key: "password-save-failed", title: "Eldeea couldn’t save this password.", tone: .warning, outcome: .error)) }
     }
   }
 
@@ -465,5 +474,7 @@ extension WebSession: PageCommands {
   public func openInApp() { selected?.openInApp() }
   public func startHidingItems() { selected?.startElementZap() }
   public func showHiddenItems() { selected?.showHiddenItems() }
+  public func hardReload() { selected?.hardReload() }
+  public func clearSiteData(_ scope: SiteDataScope) { selected?.clearSiteData(scope) }
 }
 #endif

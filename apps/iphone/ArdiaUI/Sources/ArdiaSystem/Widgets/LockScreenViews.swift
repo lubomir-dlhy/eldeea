@@ -38,7 +38,7 @@
           .background(.fill.secondary, in: .circle)
           .accessibilityHidden(true)
         VStack(alignment: .leading, spacing: 0) {
-          Text("Ardia")
+          Text("Eldeea")
             .font(.headline)
             .widgetAccentable()
           Text("Search the Web")
@@ -60,7 +60,7 @@
     }
 
     public var body: some View {
-      Label("Search with Ardia", systemImage: "magnifyingglass")
+      Label("Search with Eldeea", systemImage: "magnifyingglass")
         .widgetURL(SystemLink.search(query: nil).url(signedWith: key))
     }
   }

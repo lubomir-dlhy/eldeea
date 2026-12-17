@@ -73,7 +73,7 @@ struct IntentTests {
 
   @Test func errorCopyUsesCurlyApostrophes() {
     #expect(String(localized: IntentFailure.tabGone.localizedStringResource) == "That tab isn’t open anymore.")
-    #expect(String(localized: IntentFailure.notWebPage.localizedStringResource) == "Ardia opens web pages that start with http or https.")
+    #expect(String(localized: IntentFailure.notWebPage.localizedStringResource) == "Eldeea opens web pages that start with http or https.")
   }
 
   @Test func theCenterQueuesUntilInstalledThenDelivers() {

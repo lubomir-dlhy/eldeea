@@ -33,7 +33,7 @@ nonisolated public enum VoiceProblem: Hashable, Sendable {
     switch self {
     case .language: "Dictation is unavailable in your language."
     case .dictation: "Speech dictation is unavailable."
-    case .silence: "Ardia couldn’t hear anything. Try again."
+    case .silence: "Eldeea couldn’t hear anything. Try again."
     }
   }
 }

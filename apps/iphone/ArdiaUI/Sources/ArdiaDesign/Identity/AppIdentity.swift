@@ -5,6 +5,7 @@ public nonisolated struct AppIdentity: Hashable, Sendable {
     case isolated
     case replacement
     case upgradeFixture = "fixture"
+    case eldeea
   }
 
   public static let infoKey = "ArdiaIdentity"
@@ -21,7 +22,10 @@ public nonisolated struct AppIdentity: Hashable, Sendable {
   public static let upgradeFixture = AppIdentity(
     kind: .upgradeFixture, bundleRoot: "com.shivamhwp.ardiaupgrade", appGroup: "group.com.shivamhwp.ardiaupgrade", urlScheme: "ardiaupgrade")
 
-  public static let all: [AppIdentity] = [isolated, replacement, upgradeFixture]
+  public static let eldeea = AppIdentity(
+    kind: .eldeea, bundleRoot: "com.lubomirdlhy.eldeea", appGroup: "group.com.lubomirdlhy.eldeea", urlScheme: "eldeea")
+
+  public static let all: [AppIdentity] = [isolated, replacement, upgradeFixture, eldeea]
 
   public static let current = resolve(Bundle.main.object(forInfoDictionaryKey: infoKey) as? String)
 

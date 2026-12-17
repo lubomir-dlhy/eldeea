@@ -82,7 +82,8 @@ struct AdapterTests {
     #expect(SettingsBridge.appValue(client.settings.get(key: media), for: .mediaSkipSeconds) == .number(30))
     let telemetry = try #require(keys[.telemetrySharing])
     try client.settings.set(key: telemetry, value: try #require(SettingsBridge.coreValue(.bool(true), for: .telemetrySharing)))
-    #expect(SettingsBridge.appValue(client.settings.get(key: telemetry), for: .telemetrySharing) == .bool(true))
+    #expect(client.settings.get(key: telemetry) == .text("off"))
+    #expect(SettingsBridge.appValue(.text("on"), for: .telemetrySharing) == .bool(false))
     await runtime.close()
   }
 

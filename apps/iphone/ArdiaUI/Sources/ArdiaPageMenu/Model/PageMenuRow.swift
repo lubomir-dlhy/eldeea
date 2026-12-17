@@ -16,6 +16,8 @@ nonisolated public enum PageMenuRow: Hashable, Sendable {
   case readingList(isSaved: Bool)
   case hideDistractingItems
   case showHiddenItems(count: Int)
+  case hardReload
+  case clearSiteData
 
   public var title: String {
     switch self {
@@ -33,6 +35,8 @@ nonisolated public enum PageMenuRow: Hashable, Sendable {
     case .readingList(let isSaved): isSaved ? String(localized: "Remove from Reading List") : String(localized: "Add to Reading List")
     case .hideDistractingItems: String(localized: "Hide Distracting Items")
     case .showHiddenItems(let count): String(localized: "Show Hidden Items (\(count))")
+    case .hardReload: String(localized: "Hard Reload")
+    case .clearSiteData: String(localized: "Clear Site Data")
     }
   }
 
@@ -51,6 +55,8 @@ nonisolated public enum PageMenuRow: Hashable, Sendable {
     case .readingList(let isSaved): isSaved ? "eyeglasses.slash" : "eyeglasses"
     case .hideDistractingItems: "eye.slash"
     case .showHiddenItems: "eye"
+    case .hardReload: "arrow.clockwise.circle"
+    case .clearSiteData: "trash"
     }
   }
 }

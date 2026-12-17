@@ -3,42 +3,6 @@ import Testing
 @testable import ArdiaWeb
 
 @Suite struct ResearchTests {
-  @Test func resultsPageCarriesTheQuery() throws {
-    let url = try #require(ResearchSearch.resultsPage(for: "best espresso grinder 2026"))
-    #expect(url.absoluteString == "https://html.duckduckgo.com/html/?q=best%20espresso%20grinder%202026")
-  }
-
-  @Test func linksUnwrapRedirectsAndDropRepeatsAdsAndVideoSites() {
-    let raw: [ResearchSearch.RawResult] = [
-      .init(href: "//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.example.com%2Fguide%3Fa%3D1&rut=abc", title: "  The\n Guide "),
-      .init(href: "https://duckduckgo.com/y.js?ad_domain=shop.com", title: "Ad"),
-      .init(href: "https://example.com/other", title: "Same host"),
-      .init(href: "https://www.youtube.com/watch?v=1", title: "Video"),
-      .init(href: "javascript:void(0)", title: "Script"),
-      .init(href: "https://news.site.org/story", title: ""),
-      .init(href: "https://third.net/a", title: "Third"),
-    ]
-    let links = ResearchSearch.links(from: raw, limit: 2)
-    #expect(links == [
-      ResearchLink(url: URL(string: "https://www.example.com/guide?a=1")!, title: "The Guide"),
-      ResearchLink(url: URL(string: "https://news.site.org/story")!, title: "news.site.org"),
-    ])
-  }
-
-  @Test func linksFromTheResultsPage() {
-    let html = """
-      <div class="result results_links result--ad"><a rel="nofollow" class="result__a" href="https://duckduckgo.com/y.js?ad=1">Ad</a></div>
-      <a class="result__url" href="https://www.britannica.com/place/Mount-Everest">britannica.com</a>
-      <h2 class="result__title"><a rel="nofollow" class="result__a" href="https://www.britannica.com/place/Mount-Everest">Mount <b>Everest</b> | Height &amp; Facts</a></h2>
-      <a class="result__a" rel="nofollow"
-         href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fen.wikipedia.org%2Fwiki%2FMount_Everest&amp;rut=1">Mount Everest &#x27;Sagarmatha&#x27;</a>
-      """
-    #expect(ResearchSearch.links(fromHTML: html) == [
-      ResearchLink(url: URL(string: "https://www.britannica.com/place/Mount-Everest")!, title: "Mount Everest | Height & Facts"),
-      ResearchLink(url: URL(string: "https://en.wikipedia.org/wiki/Mount_Everest")!, title: "Mount Everest 'Sagarmatha'"),
-    ])
-  }
-
   @Test func termsSkipStopWords() {
     #expect(ResearchDigest.terms("What is the best espresso grinder in 2026?") == ["espresso", "grinder", "2026"])
   }
@@ -92,15 +56,5 @@ import Testing
   @Test func spokenAnswerDropsCitationsAndMarkup() {
     let answer = "Everest is 8,849 m tall [1].\n## Height\n- Measured in 2020 [1, 2]"
     #expect(ResearchAnswer.spoken(answer) == "Everest is 8,849 m tall.\nHeight.\nMeasured in 2020.")
-  }
-
-  @Test func unreadableSitesIncludeTheirSubdomains() {
-    let raw: [ResearchSearch.RawResult] = [
-      .init(href: "https://m.facebook.com/page", title: "FB"),
-      .init(href: "https://music.youtube.com/watch", title: "YT"),
-      .init(href: "https://mobile.twitter.com/a", title: "TW"),
-      .init(href: "https://notfacebook.com/a", title: "Fine"),
-    ]
-    #expect(ResearchSearch.links(from: raw).map(\.title) == ["Fine"])
   }
 }

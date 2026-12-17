@@ -12,7 +12,6 @@ nonisolated public struct SearchRow: Hashable, Sendable, Identifiable {
     case macTab(url: String, title: String, device: String)
     case calculator(expression: String, value: String)
     case paste(PasteOffer)
-    case browseForMe(text: String)
     case currentPage(url: String, title: String)
   }
 
@@ -31,7 +30,6 @@ nonisolated public struct SearchRow: Hashable, Sendable, Identifiable {
       title.isEmpty ? Self.host(of: url) : title
     case .calculator(_, let value): "= " + value
     case .paste: "Paste and Go"
-    case .browseForMe: "Browse for Me"
     }
   }
 
@@ -42,7 +40,6 @@ nonisolated public struct SearchRow: Hashable, Sendable, Identifiable {
     case .calculator(let expression, _): expression
     case .paste(.link): "Link You Copied"
     case .paste(.text): "Text You Copied"
-    case .browseForMe(let text): text
     case .macTab, .currentPage: nil
     }
   }
@@ -53,7 +50,6 @@ nonisolated public struct SearchRow: Hashable, Sendable, Identifiable {
     case .calculator: "equal.circle.fill"
     case .paste(.link): "link"
     case .paste(.text): "doc.on.doc"
-    case .browseForMe: "sparkle.magnifyingglass"
     case .page, .macTab, .currentPage: nil
     }
   }
@@ -61,7 +57,7 @@ nonisolated public struct SearchRow: Hashable, Sendable, Identifiable {
   public var pageURL: String? {
     switch kind {
     case .page(let url, _, _), .macTab(let url, _, _), .currentPage(let url, _): url
-    case .query, .calculator, .paste, .browseForMe: nil
+    case .query, .calculator, .paste: nil
     }
   }
 

@@ -7,6 +7,7 @@ nonisolated public enum BrowserKeyCommand: Hashable, Sendable, Identifiable {
   case closeTab
   case reopenClosedTab
   case reload
+  case hardReload
   case find
   case back
   case forward
@@ -25,6 +26,7 @@ nonisolated public enum BrowserKeyCommand: Hashable, Sendable, Identifiable {
     case .closeTab: String(localized: "Close Tab")
     case .reopenClosedTab: String(localized: "Reopen Closed Tab")
     case .reload: String(localized: "Reload Page")
+    case .hardReload: String(localized: "Hard Reload Page")
     case .find: String(localized: "Find on Page")
     case .back: String(localized: "Back")
     case .forward: String(localized: "Forward")
@@ -41,6 +43,7 @@ nonisolated public enum BrowserKeyCommand: Hashable, Sendable, Identifiable {
     case .closeTab: "w"
     case .reopenClosedTab: "t"
     case .reload: "r"
+    case .hardReload: "r"
     case .find: "f"
     case .back: "["
     case .forward: "]"
@@ -51,7 +54,7 @@ nonisolated public enum BrowserKeyCommand: Hashable, Sendable, Identifiable {
 
   public var modifiers: EventModifiers {
     switch self {
-    case .newIncognitoTab, .reopenClosedTab, .showAllTabs: [.command, .shift]
+    case .newIncognitoTab, .reopenClosedTab, .showAllTabs, .hardReload: [.command, .shift]
     default: .command
     }
   }

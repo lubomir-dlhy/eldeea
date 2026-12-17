@@ -17,17 +17,17 @@ public nonisolated enum IntentFailure: Error, Hashable, CustomLocalizedStringRes
 
   public var localizedStringResource: LocalizedStringResource {
     switch self {
-    case .notWebPage: "Ardia opens web pages that start with http or https."
+    case .notWebPage: "Eldeea opens web pages that start with http or https."
     case .tabGone: "That tab isn’t open anymore."
     case .bookmarkGone: "That bookmark isn’t available anymore."
-    case .noPage: "There’s no page open in Ardia."
+    case .noPage: "There’s no page open in Eldeea."
     case .privatePage: "Incognito pages stay out of Siri and Shortcuts."
-    case .pageNotLoaded: "Open the tab in Ardia, then try again."
+    case .pageNotLoaded: "Open the tab in Eldeea, then try again."
     case .summaryUnavailable(let message): "\(message)"
     case .needsSync: "Sync With Your Mac to add bookmarks."
-    case .bookmarkNotSaved: "Ardia couldn’t save that bookmark. Try again."
+    case .bookmarkNotSaved: "Eldeea couldn’t save that bookmark. Try again."
     case .spaceGone: "That Space isn’t on this iPhone anymore."
-    case .historyNotCleared: "Ardia couldn’t clear your history. Try again."
+    case .historyNotCleared: "Eldeea couldn’t clear your history. Try again."
     case .emptyPhrase: "Say or type what to find."
     }
   }

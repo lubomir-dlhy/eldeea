@@ -131,7 +131,7 @@ public final class LiveSettings: SettingsServices {
       isEnabled: coordinator.isEnabled,
       attention: Self.attention(coordinator.health),
       statusText: coordinator.isHeldByLegacyInbox && coordinator.isEnabled
-        ? String(localized: "Sync paused. Ardia will retry pending history changes from before the update.")
+        ? String(localized: "Sync paused. Eldeea will retry pending history changes from before the update.")
         : Self.status(coordinator.health, pending: coordinator.pending),
       hasOversized: false,
       deviceName: coordinator.deviceName,
@@ -166,10 +166,10 @@ public final class LiveSettings: SettingsServices {
       else if let at { String(localized: "Synced \(Date(unixMilliseconds: at).formatted(.relative(presentation: .named)))") }
       else { String(localized: "Synced") }
     case .offline: String(localized: "Waiting for iCloud Drive")
-    case .folderProblem: String(localized: "Ardia can’t find the sync folder.")
+    case .folderProblem: String(localized: "Eldeea can’t find the sync folder.")
     case .chainMissing: String(localized: "Your Mac hasn’t synced to this folder yet.")
     case .needsReset: String(localized: "Sync needs to be set up again.")
-    case .pairingLost: String(localized: "Sync was turned off when Ardia updated. Connect again with the code from your Mac.")
+    case .pairingLost: String(localized: "Sync was turned off when Eldeea updated. Connect again with the code from your Mac.")
     }
   }
 
@@ -407,6 +407,9 @@ public final class LiveSettings: SettingsServices {
     if choice.cookies { types.formUnion(WKWebsiteDataStore.allWebsiteDataTypes().subtracting([WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache])) }
     if !types.isEmpty {
       await WKWebsiteDataStore.default().removeData(ofTypes: types, modifiedSince: since ?? .distantPast)
+      for identifier in await WKWebsiteDataStore.allDataStoreIdentifiers {
+        await WKWebsiteDataStore(forIdentifier: identifier).removeData(ofTypes: types, modifiedSince: since ?? .distantPast)
+      }
     }
     return ok
   }

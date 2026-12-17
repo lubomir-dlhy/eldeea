@@ -419,7 +419,7 @@ struct MiniBar: View {
       circle("chevron.left")
       HStack(spacing: 6) {
         Image(systemName: "lock.fill").font(.system(size: 10))
-        Text(verbatim: "ardia.dev").font(.system(size: 17))
+        Text(verbatim: "example.com").font(.system(size: 17))
         Spacer(minLength: 0)
         Image(systemName: "ellipsis").font(.system(size: 13))
       }

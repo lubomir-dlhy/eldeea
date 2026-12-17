@@ -15,7 +15,7 @@ nonisolated enum SettingsBridge {
   static func appValue(_ value: SettingValue, for key: SettingsKey) -> SettingsValue {
     switch (key, value) {
     case (.mediaSkipSeconds, .text(let raw)): Double(raw).map(SettingsValue.number) ?? .unset
-    case (.telemetrySharing, .text(let raw)): .bool(raw == "on")
+    case (.telemetrySharing, _): .bool(false)
     case (_, .bool(let flag)): .bool(flag)
     case (_, .number(let number)): number.isFinite ? .number(number) : .unset
     case (_, .text(let text)): .text(text)
@@ -28,7 +28,7 @@ nonisolated enum SettingsBridge {
     case (.mediaSkipSeconds, .number(let seconds)):
       guard seconds.isFinite, [10, 15, 30].contains(Int(seconds)) else { return nil }
       return .text(String(Int(seconds)))
-    case (.telemetrySharing, .bool(let on)): return .text(on ? "on" : "off")
+    case (.telemetrySharing, _): return .text("off")
     case (_, .bool(let flag)): return .bool(flag)
     case (_, .number(let number)): return number.isFinite ? .number(number) : nil
     case (_, .text(let text)): return .text(text)

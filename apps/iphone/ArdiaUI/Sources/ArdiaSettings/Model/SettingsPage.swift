@@ -23,7 +23,6 @@ nonisolated public enum SettingsPage: Hashable, Sendable {
   case passwords
   case about
   case licenses
-  case whatsSent
   case notifications
   case airTraffic
 
@@ -50,7 +49,6 @@ nonisolated public enum SettingsPage: Hashable, Sendable {
     case "passwords": self = .passwords
     case "about": self = .about
     case "licenses": self = .licenses
-    case "whatsSent": self = .whatsSent
     case "notifications": self = .notifications
     case "airTraffic": self = .airTraffic
     default: return nil
@@ -79,9 +77,8 @@ nonisolated public enum SettingsPage: Hashable, Sendable {
     case .syncWords: String(localized: "Recovery Phrase")
     case .defaultBrowser: String(localized: "Default Browser")
     case .passwords: String(localized: "Passwords")
-    case .about: String(localized: "About Ardia")
+    case .about: String(localized: "About Eldeea")
     case .licenses: String(localized: "Open Source Licenses")
-    case .whatsSent: String(localized: "What’s Sent")
     case .notifications: String(localized: "Notifications")
     case .airTraffic: String(localized: "Air Traffic Control")
     }

@@ -206,26 +206,6 @@ struct SetupStep<Content: View>: View {
   }
 }
 
-struct ExternalLinkRow: View {
-  let title: String
-  let action: () -> Void
-
-  var body: some View {
-    Button(action: action) {
-      HStack {
-        Text(title).foregroundStyle(.tint)
-        Spacer()
-        Image(systemName: "arrow.up.forward")
-          .font(.footnote.weight(.semibold))
-          .foregroundStyle(.tertiary)
-          .accessibilityHidden(true)
-      }
-      .contentShape(.rect)
-    }
-    .accessibilityHint(Text("Opens in a new tab"))
-  }
-}
-
 struct AppIconImage: View {
   let side: CGFloat
 

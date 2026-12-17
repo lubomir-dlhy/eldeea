@@ -11,7 +11,7 @@ struct SearchControl: ControlWidget {
       }
     }
     .displayName("Search")
-    .description("Start a search in Ardia.")
+    .description("Start a search in Eldeea.")
   }
 }
 
@@ -23,7 +23,7 @@ struct VoiceSearchControl: ControlWidget {
       }
     }
     .displayName("Voice Search")
-    .description("Search Ardia with your voice.")
+    .description("Search Eldeea with your voice.")
   }
 }
 
@@ -35,7 +35,7 @@ struct IncognitoTabControl: ControlWidget {
       }
     }
     .displayName("New Incognito Tab")
-    .description("Open a private tab in Ardia.")
+    .description("Open a private tab in Eldeea.")
   }
 }
 
@@ -47,7 +47,7 @@ struct OpenWebsiteControl: ControlWidget {
       }
     }
     .displayName("Open Website")
-    .description("Open a website you choose in Ardia.")
+    .description("Open a website you choose in Eldeea.")
     .promptsForUserConfiguration()
   }
 }

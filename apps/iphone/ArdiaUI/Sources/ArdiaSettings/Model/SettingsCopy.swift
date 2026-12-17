@@ -13,7 +13,7 @@ nonisolated public struct StatusLine: Hashable, Sendable {
 
 nonisolated public enum SettingsCopy {
   public static let linksFooter = String(localized: "Links to apps you have, like YouTube or Maps.")
-  public static let clearOnExitDetail = String(localized: "Clear Data on Exit closes every tab and clears history, archived tabs, cookies and cached files when you leave Ardia.")
+  public static let clearOnExitDetail = String(localized: "Clear Data on Exit closes every tab and clears history, archived tabs, cookies and cached files when you leave Eldeea.")
   public static let syncOffSubtitle = String(localized: "Every tab, anywhere.")
   public static let enterRecoveryPhrase = String(localized: "Enter Recovery Phrase")
 
@@ -33,13 +33,13 @@ nonisolated public enum SettingsCopy {
 
   public static func passwordsReady(_ state: PasswordsState) -> String {
     if state.leftOnPhone { return String(localized: "Passwords are still on this iPhone. Remove them in Sync settings.") }
-    if state.saveFailed { return String(localized: "Ardia couldn’t save this setting, so filling is still off. Try again.") }
+    if state.saveFailed { return String(localized: "Eldeea couldn’t save this setting, so filling is still off. Try again.") }
     if state.needsPasscode { return String(localized: "Set a passcode on this iPhone to fill passwords.") }
     if state.lockUnavailable { return String(localized: "Face ID and your passcode can’t be checked right now. Try again later.") }
     return ""
   }
 
-  public static let passwordsFillFooter = String(localized: "Only in Ardia, including private tabs. Requires Face ID or your passcode.")
+  public static let passwordsFillFooter = String(localized: "Only in Eldeea, including private tabs. Requires Face ID or your passcode.")
 
   public static func offerToSaveFooter(neverSaved: Int) -> String {
     let base = String(localized: "Saved passwords sync to your Mac. No prompts in private tabs.")

@@ -42,7 +42,7 @@ extension WebTab {
     guard ElementZapSelector.canAdd(picked, to: state.hiddenSelectors) else {
       session?.model?.toasts.show(
         Toast(
-          key: "hide-item-limit", title: String(localized: "Ardia can hide up to \(ElementZapSelector.mostPerHost) items on a site."),
+          key: "hide-item-limit", title: String(localized: "Eldeea can hide up to \(ElementZapSelector.mostPerHost) items on a site."),
           tone: .warning, outcome: .warning))
       return
     }
@@ -56,7 +56,7 @@ extension WebTab {
     writeHiddenElements { [weak self] store in
       guard !(await store.hide(selector, on: host)) else { return }
       self?.session?.model?.toasts.show(
-        Toast(key: "hide-item-failed", title: String(localized: "Ardia couldn’t remember this hidden item."), tone: .warning, outcome: .error))
+        Toast(key: "hide-item-failed", title: String(localized: "Eldeea couldn’t remember this hidden item."), tone: .warning, outcome: .error))
     }
   }
 
@@ -110,7 +110,7 @@ extension WebTab {
   private func restoreFailed(_ selectors: [String], on host: String, edit: Int) {
     guard zapEdits == edit else { return }
     session?.model?.toasts.show(
-      Toast(key: "show-hidden-failed", title: String(localized: "Ardia couldn’t show hidden items again."), tone: .warning, outcome: .error))
+      Toast(key: "show-hidden-failed", title: String(localized: "Eldeea couldn’t show hidden items again."), tone: .warning, outcome: .error))
     guard zapHost == host, state.hiddenSelectorsHost == host else { return }
     let kept = ElementZapSelector.restoring(selectors, into: state.hiddenSelectors)
     guard kept != state.hiddenSelectors else { return }

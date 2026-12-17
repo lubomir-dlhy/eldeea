@@ -18,7 +18,7 @@ nonisolated public enum FilterListRefusal: Error, Hashable, Sendable {
     case .invalidAddress: String(localized: "Enter an address that starts with https://.")
     case .alreadyAdded: String(localized: "This list is already in your lists.")
     case .tooMany: String(localized: "Remove a list you added before adding another.")
-    case .tooLarge: String(localized: "This list is too large for Ardia to use.")
+    case .tooLarge: String(localized: "This list is too large for Eldeea to use.")
     case .notAFilterList: String(localized: "This doesn’t look like a filter list. Check the address and try again.")
     case .offline: String(localized: "Your iPhone isn’t connected to the internet.")
     case .timedOut: String(localized: "The server took too long to respond. Try again later.")

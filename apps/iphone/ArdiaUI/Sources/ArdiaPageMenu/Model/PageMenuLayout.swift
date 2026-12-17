@@ -7,9 +7,10 @@ nonisolated public enum PageMenuLayout {
   public static let padding: CGFloat = Spacing.small
   public static let spacing: CGFloat = Spacing.small
   public static let sheetCorner: CGFloat = Radius.sheet
-  public static let groupCorner: CGFloat = Radius.card
-  public static let tileCorner: CGFloat = Radius.card
-  public static let capsuleTopCorner: CGFloat = Radius.concentric(outer: Radius.sheet, inset: Spacing.small)
+  public static let innerCorner: CGFloat = Radius.concentric(outer: Radius.sheet, inset: Spacing.small)
+  public static let groupCorner: CGFloat = innerCorner
+  public static let tileCorner: CGFloat = innerCorner
+  public static let capsuleTopCorner: CGFloat = innerCorner
   static let captionPointSize: CGFloat = 12
   static let characterWidth: CGFloat = 0.55
 
@@ -61,6 +62,8 @@ nonisolated public enum PageMenuLayout {
     if !facts.isPrivate, !facts.isLoading, facts.canAddToHomeScreen { rows.append(.addToHomeScreen) }
     if facts.canHideItems { rows.append(.hideDistractingItems) }
     if facts.hiddenItemCount > 0 { rows.append(.showHiddenItems(count: facts.hiddenItemCount)) }
+    if !facts.isLoading { rows.append(.hardReload) }
+    rows.append(.clearSiteData)
     rows.append(.siteSettings)
     return [rows]
   }
@@ -83,7 +86,7 @@ nonisolated public enum PageMenuLayout {
     case .stop, .copyLink, .togglePin, .setNightShade, .setZoom, .revoke, .toggleReadingList: false
     case .back, .forward, .reload, .editAddress, .reader, .find, .share, .summarize, .send, .setBlockers, .fillPassword,
       .translate, .print, .addToHomeScreen, .openInApp, .openInDefaultBrowser, .setDesktopSite, .allSiteSettings,
-      .hideDistractingItems, .showHiddenItems:
+      .hideDistractingItems, .showHiddenItems, .hardReload, .clearSiteData:
       true
     }
   }

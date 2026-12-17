@@ -633,7 +633,7 @@ public final class SyncCoordinator {
     let scoped = url.startAccessingSecurityScopedResource()
     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
     guard let bookmark = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) else {
-      folderProblem = String(localized: "Ardia can’t keep access to this folder. Choose another.")
+      folderProblem = String(localized: "Eldeea can’t keep access to this folder. Choose another.")
       return false
     }
     if let pairing, let session {
@@ -656,12 +656,12 @@ public final class SyncCoordinator {
       folderProblem = String(localized: "This folder belongs to a different recovery phrase.")
       return false
     case .unavailable:
-      folderProblem = String(localized: "Ardia can’t read this folder. Make sure it’s downloaded in Files.")
+      folderProblem = String(localized: "Eldeea can’t read this folder. Make sure it’s downloaded in Files.")
       return false
     }
     await retirePending()
     guard await legacyInboxAllowsSync() else {
-      folderProblem = String(localized: "Ardia is still applying history changes from before the update. Try again in a moment.")
+      folderProblem = String(localized: "Eldeea is still applying history changes from before the update. Try again in a moment.")
       return false
     }
     do {
@@ -686,7 +686,7 @@ public final class SyncCoordinator {
       await begin(pairing: pairing, entropy: entropy, folderURL: url)
       return true
     } catch {
-      folderProblem = String(localized: "Ardia couldn’t finish connecting. Try again.")
+      folderProblem = String(localized: "Eldeea couldn’t finish connecting. Try again.")
       return false
     }
   }

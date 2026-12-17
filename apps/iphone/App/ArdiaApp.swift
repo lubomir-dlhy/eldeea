@@ -153,6 +153,7 @@ struct ArdiaApp: App {
             .environment(\.duoPageEdge, duoPageEdge)
             .readsScreenLayout(forced: BuildFlags.isTestBuild ? DuoCanvas.mode(defaults: .standard) : nil)
             .modifier(VisibleTabEntity(model: model))
+            .overlay { IncognitoLockGate(model: model, deck: deck) }
         }
       }
       .preferredColorScheme(launch.scheme.map { $0 == .dark ? .dark : .light })
@@ -172,6 +173,7 @@ struct ArdiaApp: App {
       .onChange(of: settings.bool(.deckGrid), initial: true) { _, grid in deck.deck.layout = grid ? .grid : .stack }
       .onChange(of: mediaPreferences, initial: true) { _, preferences in WebSession.shared.mediaPreferences = preferences }
       .onChange(of: live?.settings.bool(.miniPlayerEverySpace) ?? false, initial: true) { _, everySpace in model.miniPlayerEverySpace = everySpace }
+      .onChange(of: live?.settings.bool(.lockIncognito) ?? false, initial: true) { _, lock in model.lockIncognito = lock }
     }
     .commands { BrowserCommands(keys: BrowserKeyCommands(controller: deck)) }
   }
@@ -202,7 +204,7 @@ extension ShellFeatures {
     cover: { route in
       switch route {
       case .voiceSearch: AnyView(VoiceSearchRoot())
-      case .reader, .browseForMe, .scanner: AnyView(ReaderRoot(route: route))
+      case .reader, .scanner: AnyView(ReaderRoot(route: route))
       }
     },
     onboarding: { AnyView(OnboardingRoot()) },

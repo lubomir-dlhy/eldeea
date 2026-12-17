@@ -79,6 +79,14 @@ nonisolated public struct PageInfo: Hashable, Sendable {
   func shareItems(for url: String) -> [Any]
   func startHidingItems()
   func showHiddenItems()
+  func hardReload()
+  func clearSiteData(_ scope: SiteDataScope)
+}
+
+nonisolated public enum SiteDataScope: Hashable, Sendable {
+  case cache
+  case cookiesAndCache
+  case everything
 }
 
 extension PageCommands {
@@ -88,4 +96,6 @@ extension PageCommands {
 
   public func startHidingItems() {}
   public func showHiddenItems() {}
+  public func hardReload() { reload() }
+  public func clearSiteData(_ scope: SiteDataScope) {}
 }

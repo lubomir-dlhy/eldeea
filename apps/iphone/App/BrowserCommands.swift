@@ -16,6 +16,7 @@ struct BrowserCommands: Commands {
     }
     CommandGroup(after: .toolbar) {
       button(.reload)
+      button(.hardReload)
       button(.showAllTabs)
     }
     CommandMenu("History") {

@@ -16,11 +16,9 @@ nonisolated public struct SearchContext: Hashable, Sendable {
   }
 
   public var currentPage: CurrentPage?
-  public var browseForMeAvailable: Bool
 
-  public init(currentPage: CurrentPage? = nil, browseForMeAvailable: Bool = false) {
+  public init(currentPage: CurrentPage? = nil) {
     self.currentPage = currentPage
-    self.browseForMeAvailable = browseForMeAvailable
   }
 }
 
@@ -218,8 +216,6 @@ public final class SearchQuery {
       let pasted = SearchInput.pasted(raw)
       guard !pasted.isEmpty else { return .nothing }
       return open(text: pasted, source: .pasted)
-    case .browseForMe(let query):
-      return .browseForMe(query)
     case .currentPage(let url, _):
       return .fillField(url)
     }
@@ -359,26 +355,10 @@ public final class SearchQuery {
     publishedGenerations.append(current)
     let typed = query.trimmingCharacters(in: .whitespaces)
     completion = SearchInput.isBlocked(typed) ? "" : result.completion
-    var built = result.items.compactMap(Self.row(for:))
-    if context.browseForMeAvailable, offersBrowseForMe(typed) {
-      if built.count >= SearchTiming.typedLimit { built.removeLast() }
-      let row = SearchRow(id: "browseForMe", kind: .browseForMe(text: typed))
-      let lowered = typed.lowercased()
-      if let at = built.firstIndex(where: { $0.queryText?.lowercased() == lowered }) {
-        built.insert(row, at: at + 1)
-      } else {
-        built.append(row)
-      }
-    }
+    let built = result.items.compactMap(Self.row(for:))
     rows = Array(built.prefix(SearchTiming.typedLimit))
     if let highlighted, !rows.indices.contains(highlighted) { self.highlighted = nil }
     reoffer()
-  }
-
-  private func offersBrowseForMe(_ typed: String) -> Bool {
-    guard typed.count >= 3, !typed.hasPrefix("!"), !typed.contains(" !") else { return false }
-    if case .url = omnibox.classify(typed) { return false }
-    return true
   }
 
   static func row(for item: OmniboxSuggestion) -> SearchRow? {

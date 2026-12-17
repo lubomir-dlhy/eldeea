@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PROJECT = join(ROOT, "Ardia.xcodeproj");
-const TEAM = "U5L5T3NGVV";
+const TEAM = "JKKTH6BN85";
 const DEPLOYMENT = "26.0";
 const TOOLS = "2720";
 const FEATURES = ["ArdiaBrowsing", "ArdiaDuo", "ArdiaWeb", "ArdiaSearch", "ArdiaStart", "ArdiaDeck", "ArdiaLibrary", "ArdiaPageMenu", "ArdiaSettings", "ArdiaOnboarding"];
@@ -14,8 +14,9 @@ const IDENTITIES = {
   isolated: { bundleRoot: "com.shivamhwp.ardiarust", appGroup: "group.com.shivamhwp.ardiarust", urlScheme: "ardiarust", displayName: "Ardia Rust" },
   replacement: { bundleRoot: "com.ardia.browser.ios", appGroup: "group.com.ardia.browser.ios", urlScheme: "ardia", displayName: "Ardia" },
   fixture: { bundleRoot: "com.shivamhwp.ardiaupgrade", appGroup: "group.com.shivamhwp.ardiaupgrade", urlScheme: "ardiaupgrade", displayName: "Ardia Upgrade" },
+  eldeea: { bundleRoot: "com.lubomirdlhy.eldeea", appGroup: "group.com.lubomirdlhy.eldeea", urlScheme: "eldeea", displayName: "Eldeea" },
 };
-const DEFAULT_IDENTITY = "isolated";
+const DEFAULT_IDENTITY = "eldeea";
 const TEST_TARGETS = ["ArdiaDesignTests", "ArdiaShellTests", "ArdiaPageMenuTests", "ArdiaSettingsTests", "ArdiaOnboardingTests", "ArdiaSystemTests"];
 
 const id = (...parts) => createHash("sha256").update(parts.join("/")).digest("hex").slice(0, 24).toUpperCase();
@@ -118,7 +119,7 @@ const projectSettings = {
   ARDIA_BUILD_COMMIT: "",
   ARDIA_BUILD_DIRTY: "",
   ARDIA_BUILD_SOURCE: "",
-  ARDIA_DEFAULT_BROWSER: "YES",
+  ARDIA_DEFAULT_BROWSER: "NO",
   ARDIA_ENTITLEMENTS_NO: "",
   ARDIA_DISPLAY_NAME: "$(ARDIA_DISPLAY_NAME_$(ARDIA_IDENTITY))",
   ARDIA_ENTITLEMENTS_YES: "-DefaultBrowser",

@@ -1,8 +1,8 @@
 nonisolated public enum DefaultBrowserCopy {
-  public static let title = "Make Ardia your default browser"
-  public static let subtitle = "Open links from other apps in Ardia."
-  public static let steps = ["Open Ardia in Settings", "Tap Default Browser App", "Select Ardia"]
-  public static let action = "Open Ardia in Settings"
+  public static let title = "Make Eldeea your default browser"
+  public static let subtitle = "Open links from other apps in Eldeea."
+  public static let steps = ["Open Eldeea in Settings", "Tap Default Browser App", "Select Eldeea"]
+  public static let action = "Open Eldeea in Settings"
   public static let later = "Maybe Later"
 
   public static func numbered(_ steps: [String] = steps) -> [String] {

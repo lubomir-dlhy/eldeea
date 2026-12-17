@@ -5,7 +5,6 @@ nonisolated public enum SearchOutcome: Hashable, Sendable {
   case open(ValidatedUrl, incognito: Bool)
   case switchTab(id: String)
   case copy(String)
-  case browseForMe(String)
   case fillField(String)
   case refused
   case nothing

@@ -5,7 +5,6 @@ import SwiftUI
 
 struct MenuGroup: View {
   let rows: [PageMenuRow]
-  let isLast: Bool
   let run: (PageMenuAction) -> Void
   let confirmTranslate: () -> Void
   let openSite: () -> Void
@@ -19,12 +18,7 @@ struct MenuGroup: View {
       }
     }
     .background(Color(.secondarySystemGroupedBackground))
-    .clipShape(
-      ConcentricRectangle(
-        uniformTopCorners: .fixed(PageMenuLayout.groupCorner),
-        uniformBottomCorners: isLast ? .concentric(minimum: .fixed(PageMenuLayout.groupCorner)) : .fixed(PageMenuLayout.groupCorner)
-      )
-    )
+    .clipShape(.rect(cornerRadius: PageMenuLayout.groupCorner, style: .continuous))
   }
 }
 
@@ -37,6 +31,13 @@ struct MenuRow: View {
   let confirmTranslate: () -> Void
   let openSite: () -> Void
   @ScaledMetric(relativeTo: .body) private var iconColumn: CGFloat = MenuRow.iconColumn
+  @State private var clearExpanded = false
+
+  static let clearChoices: [(title: String, scope: SiteDataScope)] = [
+    (String(localized: "Clear Cache"), .cache),
+    (String(localized: "Clear Cookies & Cache"), .cookiesAndCache),
+    (String(localized: "Clear All Site Data"), .everything),
+  ]
 
   var body: some View {
     switch row {
@@ -59,6 +60,42 @@ struct MenuRow: View {
       .accessibilityHint(Text("Closes the menu and reloads the page."))
       .accessibilityAddTraits(.isToggle)
       .accessibilityAction { run(.setBlockers(!isOn)) }
+    case .clearSiteData:
+      VStack(spacing: 0) {
+        Button {
+          withAnimation(.snappy(duration: 0.22)) { clearExpanded.toggle() }
+        } label: {
+          label(trailing: {
+            Image(systemName: "chevron.down")
+              .font(.footnote.weight(.semibold))
+              .foregroundStyle(.tertiary)
+              .rotationEffect(.degrees(clearExpanded ? 180 : 0))
+              .accessibilityHidden(true)
+          })
+        }
+        .buttonStyle(.ardiaRow)
+        .accessibilityValue(clearExpanded ? Text("Expanded") : Text("Collapsed"))
+        if clearExpanded {
+          ForEach(Self.clearChoices, id: \.title) { choice in
+            Divider().padding(.leading, Spacing.page + iconColumn + Self.iconGap)
+            Button { run(.clearSiteData(choice.scope)) } label: {
+              HStack(spacing: Self.iconGap) {
+                Color.clear.frame(width: iconColumn).accessibilityHidden(true)
+                Text(choice.title)
+                  .font(.body)
+                  .foregroundStyle(choice.scope == .everything ? AnyShapeStyle(SemanticColor.destructive.color) : AnyShapeStyle(.primary))
+                  .padding(.vertical, Spacing.tight)
+                Spacer(minLength: Spacing.tight)
+              }
+              .padding(.horizontal, Spacing.page)
+              .frame(minHeight: 48)
+              .contentShape(.rect)
+            }
+            .buttonStyle(.ardiaRow)
+            .transition(.opacity.combined(with: .move(edge: .top)))
+          }
+        }
+      }
     case .sendToDevices(let devices):
       Menu {
         ForEach(devices) { device in
@@ -101,7 +138,8 @@ struct MenuRow: View {
     case .readingList: run(.toggleReadingList)
     case .hideDistractingItems: run(.hideDistractingItems)
     case .showHiddenItems: run(.showHiddenItems)
-    case .contentBlockers, .sendToDevices: break
+    case .hardReload: run(.hardReload)
+    case .contentBlockers, .sendToDevices, .clearSiteData: break
     }
   }
 

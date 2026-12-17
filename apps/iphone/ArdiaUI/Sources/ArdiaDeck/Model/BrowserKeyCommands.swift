@@ -42,7 +42,7 @@ public struct BrowserKeyCommands {
     case .newTab, .newIncognitoTab, .openLocation, .showAllTabs: isReady
     case .closeTab: closingID != nil
     case .reopenClosedTab: isReady && deck.source.snapshot.canReopen
-    case .reload: page != nil
+    case .reload, .hardReload: page != nil
     case .find: page?.canFind == true
     case .back: page?.canGoBack == true
     case .forward: page?.canGoForward == true
@@ -59,6 +59,7 @@ public struct BrowserKeyCommands {
     case .closeTab: if let id = closingID { deck.close(id) }
     case .reopenClosedTab: reopen()
     case .reload: app.pageCommands?.reload()
+    case .hardReload: app.pageCommands?.hardReload()
     case .find: app.pageCommands?.find()
     case .back: app.pageCommands?.goBack()
     case .forward: app.pageCommands?.goForward()

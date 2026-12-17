@@ -170,7 +170,7 @@ nonisolated public enum SyncAttention: Hashable, Sendable {
 
   public var message: String {
     switch self {
-    case .folderMissing: "Ardia can’t find the sync folder."
+    case .folderMissing: "Eldeea can’t find the sync folder."
     case .locked: "Unlock your iPhone to sync."
     case .conflict: "Your Mac and iPhone disagree about some changes."
     case .storageFull: "Your iCloud storage is full."

@@ -71,7 +71,7 @@ public enum LibraryDemo {
         readAt: order == 3 ? now.addingTimeInterval(-hour) : nil)
     }
     let downloads = [
-      DownloadItem(id: "dl-0", fileName: "Ardia-Design-Review.pdf", mimeType: "application/pdf", expectedBytes: 8_400_000, receivedBytes: 5_100_000, state: .running, startedAt: now.addingTimeInterval(-40)),
+      DownloadItem(id: "dl-0", fileName: "Eldeea-Design-Review.pdf", mimeType: "application/pdf", expectedBytes: 8_400_000, receivedBytes: 5_100_000, state: .running, startedAt: now.addingTimeInterval(-40)),
       DownloadItem(id: "dl-1", fileName: "holiday-photos.zip", expectedBytes: 240_000_000, receivedBytes: 12_000_000, state: .failed, failure: "Network connection lost", startedAt: now.addingTimeInterval(-hour)),
       DownloadItem(id: "dl-2", fileName: "boarding-pass.pdf", mimeType: "application/pdf", expectedBytes: 182_000, receivedBytes: 182_000, state: .finished, startedAt: now.addingTimeInterval(-3 * hour), finishedAt: now.addingTimeInterval(-3 * hour), fileURL: demoPDF(named: "boarding-pass.pdf")),
       DownloadItem(id: "dl-3", fileName: "IMG_2041.heic", mimeType: "image/heic", expectedBytes: 2_900_000, receivedBytes: 2_900_000, state: .finished, startedAt: now.addingTimeInterval(-28 * hour), finishedAt: now.addingTimeInterval(-28 * hour)),

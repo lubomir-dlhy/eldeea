@@ -1,3 +1,4 @@
+import ArdiaDesign
 import Foundation
 import Observation
 import SwiftUI
@@ -154,6 +155,8 @@ nonisolated public enum PageMenuAction: Hashable, Sendable {
   case allSiteSettings
   case hideDistractingItems
   case showHiddenItems
+  case hardReload
+  case clearSiteData(SiteDataScope)
   case toggleReadingList
 }
 

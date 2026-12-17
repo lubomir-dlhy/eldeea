@@ -35,13 +35,13 @@ public nonisolated enum ShareNote: Hashable, Sendable {
 
   public var detail: LocalizedStringResource {
     switch self {
-    case .notPaired: "Turn on Sync in Ardia to send pages to your Mac."
+    case .notPaired: "Turn on Sync in Eldeea to send pages to your Mac."
     case .macOffline: "It sends when your Mac is back."
     case .noNetwork: "It sends when you’re online."
-    case .refused: "Ardia only shares web pages."
+    case .refused: "Eldeea only shares web pages."
     case .unsupported: "Share a web page or a link."
-    case .couldNotSave: "Open Ardia, then try again."
-    case .tooManyWaiting: "Open Ardia to send them, then try again."
+    case .couldNotSave: "Open Eldeea, then try again."
+    case .tooManyWaiting: "Open Eldeea to send them, then try again."
     }
   }
 

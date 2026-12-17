@@ -39,17 +39,14 @@ struct GeneralPage: View {
       Section {
         NavigationLink(SettingsPage.clearData.title, value: SettingsPage.clearData)
         Toggle(String(localized: "Clear Data on Exit"), isOn: services.binding(.clearDataOnExit))
+        Toggle(String(localized: "Lock Incognito Tabs with Face ID"), isOn: services.binding(.lockIncognito))
       } header: {
         Text("Privacy")
       } footer: {
         Text(SettingsCopy.clearOnExitDetail)
       }
       Section {
-        Toggle(String(localized: "Share Anonymous Usage Stats"), isOn: services.binding(.telemetrySharing))
-        NavigationLink(SettingsPage.whatsSent.title, value: SettingsPage.whatsSent)
-      }
-      Section {
-        Button(String(localized: "Set Up Ardia Again")) { actions.run(.setUpAgain) }
+        Button(String(localized: "Set Up Eldeea Again")) { actions.run(.setUpAgain) }
         NavigationLink(SettingsPage.about.title, value: SettingsPage.about)
       }
     }

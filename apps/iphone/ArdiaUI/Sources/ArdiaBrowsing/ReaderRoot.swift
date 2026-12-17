@@ -19,8 +19,6 @@ public struct ReaderRoot: View {
       ReaderView(phase: tab.state.reader) { model.send(.dismissCover) }
         .onAppear { if tab.state.reader == nil { tab.showReader() } }
         .onDisappear { tab.hideReader() }
-    } else if route == .browseForMe {
-      BrowseForMeRoot()
     } else {
       PlaceholderCover(route: route)
     }

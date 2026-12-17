@@ -10,6 +10,7 @@ public final class WebTab: NSObject {
   public private(set) var webView: WKWebView?
   public private(set) var lastShown = ContinuousClock.now
   public private(set) var isPeek: Bool
+  public private(set) var spaceID: String?
   weak var session: WebSession?
 
   private var observations: [NSKeyValueObservation] = []
@@ -47,16 +48,23 @@ public final class WebTab: NSObject {
   private(set) var reportedMedia: MediaReport?
   private var mediaFrame: WKFrameInfo?
 
-  init(id: String, isPrivate: Bool, url: URL?, title: String, session: WebSession, isPeek: Bool = false) {
+  init(id: String, isPrivate: Bool, url: URL?, title: String, session: WebSession, isPeek: Bool = false, spaceID: String? = nil) {
     state = PageState(tabID: id, isPrivate: isPrivate, url: url, title: title)
     pendingURL = url
     self.isPeek = isPeek
+    self.spaceID = isPrivate ? nil : spaceID
     self.session = session
     super.init()
     mediaProxy.receive = { [weak self] message in self?.receiveMedia(message) }
     loginProxy.receive = { [weak self] message in self?.receiveLogin(message) }
     zapProxy.receive = { [weak self] message in self?.receiveZap(message) }
     if !isPrivate, !isPeek { restoreState(from: session.sessions) }
+  }
+
+  func moveToSpace(_ spaceID: String?) {
+    guard !isPrivate, spaceID != self.spaceID else { return }
+    unload()
+    self.spaceID = spaceID
   }
 
   func becomeTab(id: String) {
@@ -338,8 +346,8 @@ public final class WebTab: NSObject {
   private func ensureWebView() -> WKWebView? {
     if let webView { return webView }
     guard let session else { return nil }
-    let warm = session.takeWarmView(isPrivate: isPrivate)
-    let configuration = warm?.configuration ?? session.configuration(isPrivate: isPrivate)
+    let warm = spaceID == nil ? session.takeWarmView(isPrivate: isPrivate) : nil
+    let configuration = warm?.configuration ?? session.configuration(isPrivate: isPrivate, spaceID: spaceID)
     let controller = configuration.userContentController
     let world = WKContentWorld.world(name: PageScripts.mediaWorldName)
     controller.addUserScript(WKUserScript(source: PageScripts.mediaReporter, injectionTime: .atDocumentEnd, forMainFrameOnly: false, in: world))

@@ -229,6 +229,7 @@ pub enum SettingKey {
     MediaSkipSeconds,
     ClearDataOnExit,
     ClearDataOnExitPending,
+    LockIncognito,
     HiddenHistory,
     BlockingEnabled,
     BlockingAds,

@@ -32,7 +32,7 @@ public nonisolated final class CoreRuntime: CoreServices, CoreNavigationServices
     var pump: Task<Void, Never>?
     var rules: (signature: String, rules: LiveContentRules)?
     var syncCycle: (@Sendable () async -> Void)?
-    var remoteSuggestions = true
+    var remoteSuggestions = false
     var syncView: SyncView?
     var problem: ArdiaShell.StorageCode?
     var legacySettled = false
@@ -367,11 +367,11 @@ public nonisolated final class CoreRuntime: CoreServices, CoreNavigationServices
   public func apply(_ action: CoreTabAction, nowMs: Int64) throws(ArdiaShell.CoreError) -> CoreTabsSnapshot {
     let mobile: TabAction =
       switch action {
-      case .open(let url, let isPrivate, let fromAnotherApp):
+      case .open(let url, let isPrivate, let fromAnotherApp, let spaceId):
         .open(
           request: OpenRequest(
             url: url, title: nil, origin: fromAnotherApp ? .link : .typed, isPrivate: isPrivate, after: nil, selecting: true,
-            spaceId: nil, received: nil, pinnedKey: nil))
+            spaceId: isPrivate ? nil : spaceId, received: nil, pinnedKey: nil))
       case .select(let id): .select(id: id)
       case .close(let id): .close(id: id)
       case .closeAll: .closeAll

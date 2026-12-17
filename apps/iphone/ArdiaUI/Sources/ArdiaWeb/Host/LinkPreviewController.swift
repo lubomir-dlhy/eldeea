@@ -19,7 +19,7 @@ final class LinkPreviewController: UIViewController {
 
   override func loadView() {
     let configuration = WKWebViewConfiguration()
-    configuration.websiteDataStore = isPrivate ? dataStore : .default()
+    configuration.websiteDataStore = dataStore
     configuration.allowsInlineMediaPlayback = false
     configuration.allowsPictureInPictureMediaPlayback = false
     configuration.allowsAirPlayForMediaPlayback = false

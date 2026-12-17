@@ -93,7 +93,7 @@ struct ShareOutboxTests {
     model.send(to: Fixtures.work)
     #expect(model.saveNote == .tooManyWaiting)
     #expect(String(localized: ShareNote.tooManyWaiting.title) == "Too Many Waiting")
-    #expect(String(localized: ShareNote.tooManyWaiting.detail) == "Open Ardia to send them, then try again.")
+    #expect(String(localized: ShareNote.tooManyWaiting.detail) == "Open Eldeea to send them, then try again.")
   }
 
   @Test func otherFailuresKeepTheGenericNote() {

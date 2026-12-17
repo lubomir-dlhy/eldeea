@@ -32,6 +32,7 @@ nonisolated public enum SettingsKey: String, CaseIterable, Sendable {
   case miniPlayerEverySpace = "media.miniPlayerEverySpace"
   case mediaSkipSeconds = "media.skipSeconds"
   case clearDataOnExit = "privacy.clearDataOnExit"
+  case lockIncognito = "privacy.lockIncognito"
   case blockingAds = "blocking.ads"
   case blockingTrackers = "blocking.trackers"
   case blockingCookieBanners = "blocking.cookieBanners"
@@ -47,7 +48,7 @@ nonisolated public enum SettingsKey: String, CaseIterable, Sendable {
     case .appLinks: .text(AppLinks.app.rawValue)
     case .pageBorder: .bool(true)
     case .pageCornerRadius: .number(16)
-    case .searchSuggestions: .bool(true)
+    case .searchSuggestions: .bool(false)
     case .searchEngine: .text("google")
     case .collapseBottomBar: .bool(true)
     case .color, .customTheme: .unset
@@ -63,6 +64,7 @@ nonisolated public enum SettingsKey: String, CaseIterable, Sendable {
     case .miniPlayerEverySpace: .bool(false)
     case .mediaSkipSeconds: .number(15)
     case .clearDataOnExit: .bool(false)
+    case .lockIncognito: .bool(false)
     case .blockingAds, .blockingTrackers, .blockingCookieBanners: .bool(true)
     case .pageSummaries: .bool(false)
     case .telemetrySharing: .bool(false)

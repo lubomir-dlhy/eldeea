@@ -83,9 +83,9 @@ struct OnboardingControllerTests {
     let settings = InMemoryOnboardingSettings(offersDefaultBrowser: false)
     let controller = controller(settings)
     controller.binding(for: .blockingTrackers).wrappedValue = false
-    controller.binding(for: .telemetrySharing).wrappedValue = true
+    controller.binding(for: .blockingCookieBanners).wrappedValue = false
     #expect(!settings.value(for: .blockingTrackers))
-    #expect(settings.value(for: .telemetrySharing))
+    #expect(!settings.value(for: .blockingCookieBanners))
     #expect(settings.value(for: .blockingAds))
   }
 

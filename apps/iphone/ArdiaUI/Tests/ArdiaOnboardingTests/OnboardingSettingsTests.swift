@@ -3,15 +3,14 @@ import Testing
 
 struct OnboardingSettingsTests {
   @Test func `keys use the core names`() {
-    #expect(OnboardingSettingKey.allCases.map(\.rawValue) == ["blockingAds", "blockingTrackers", "blockingCookieBanners", "telemetrySharing", "finishedOnboarding"])
+    #expect(OnboardingSettingKey.allCases.map(\.rawValue) == ["blockingAds", "blockingTrackers", "blockingCookieBanners", "finishedOnboarding"])
   }
 
-  @Test func `blocking starts on and sharing starts off`() {
+  @Test func `blocking starts on and onboarding starts unfinished`() {
     let settings = InMemoryOnboardingSettings(offersDefaultBrowser: false)
     #expect(settings.value(for: .blockingAds))
     #expect(settings.value(for: .blockingTrackers))
     #expect(settings.value(for: .blockingCookieBanners))
-    #expect(!settings.value(for: .telemetrySharing))
     #expect(!settings.value(for: .finishedOnboarding))
   }
 

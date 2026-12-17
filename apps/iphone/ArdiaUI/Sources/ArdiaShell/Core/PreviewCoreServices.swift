@@ -21,7 +21,7 @@ public nonisolated final class PreviewCoreServices: CoreServices {
   public static func demo() -> PreviewCoreServices {
     PreviewCoreServices(
       tabs: [
-        CoreTab(id: "demo-1", url: "https://ardia.dev/", title: "Ardia", isPrivate: false, lastActiveMs: 1),
+        CoreTab(id: "demo-1", url: "https://ardia.dev/", title: "Eldeea", isPrivate: false, lastActiveMs: 1),
         CoreTab(id: "demo-2", url: "https://developer.apple.com/", title: "Apple Developer", isPrivate: false, lastActiveMs: 2),
       ],
       selectedId: nil
@@ -54,8 +54,8 @@ public nonisolated final class PreviewCoreServices: CoreServices {
       guard !state.isClosed else { return .failure(.closed) }
       var snapshot = state.snapshot
       switch action {
-      case .open(let url, let isPrivate, _):
-        snapshot.tabs.append(CoreTab(id: newID, url: url, title: "", isPrivate: isPrivate, lastActiveMs: nowMs))
+      case .open(let url, let isPrivate, _, let spaceId):
+        snapshot.tabs.append(CoreTab(id: newID, url: url, title: "", isPrivate: isPrivate, spaceId: isPrivate ? nil : spaceId, lastActiveMs: nowMs))
         snapshot.selectedId = newID
       case .select(let id):
         if let id, !snapshot.tabs.contains(where: { $0.id == id }) {

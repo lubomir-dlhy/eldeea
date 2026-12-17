@@ -49,7 +49,7 @@ struct SearchStage: View {
     } : nil
     _query = State(initialValue: SearchQuery(
       core: model.core,
-      context: SearchContext(currentPage: page, browseForMeAvailable: true),
+      context: SearchContext(currentPage: page),
       incognito: session.incognito || model.isIncognito
     ))
   }
@@ -417,19 +417,12 @@ struct SearchStage: View {
     case .copy(let value):
       copy(value)
       model.toasts.show(Toast(key: "copied", title: String(localized: "Copied \(value)"), systemImage: "equal.circle", outcome: .success))
-    case .browseForMe(let text):
-      let isPrivate = incognito
-      depart {
-        model.send(.closeSearch)
-        guard BrowseForMeRequests.shared.browse(text, isPrivate: isPrivate) else { return }
-        model.send(.presentCover(.browseForMe))
-      }
     case .fillField(let url):
       query.update(url)
       wantsFocus = true
     case .refused:
       model.haptics.play(.error)
-      model.toasts.show(Toast(key: "refused", title: "Ardia Can’t Open This Address", systemImage: "exclamationmark.triangle", outcome: .error))
+      model.toasts.show(Toast(key: "refused", title: "Eldeea Can’t Open This Address", systemImage: "exclamationmark.triangle", outcome: .error))
     case .nothing:
       break
     }

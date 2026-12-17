@@ -256,7 +256,7 @@
 
 /* Begin PBXShellScriptBuildPhase section */
 		6125F95F0B25CC7FF317A6BD = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputFileListPaths = (); inputPaths = (); name = "Check Mobile Core"; outputFileListPaths = (); outputPaths = (); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "if [ \"${ARDIA_BUILD_CORE:-0}\" = 1 ]; then exec \"$SRCROOT/../../scripts/mobile/build-core.sh\"; fi\nexec \"$SRCROOT/../../scripts/mobile/build-core.sh\" --check\n"; showEnvVarsInLog = 0; };
-		8CF47FB40359714D8D2783EE = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputFileListPaths = (); inputPaths = (); name = "Check App Identity"; outputFileListPaths = (); outputPaths = (); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "case \"$ARDIA_IDENTITY\" in\n  isolated) expected=\"com.shivamhwp.ardiarust group.com.shivamhwp.ardiarust ardiarust\" ;;\n  replacement) expected=\"com.ardia.browser.ios group.com.ardia.browser.ios ardia\" ;;\n  fixture) expected=\"com.shivamhwp.ardiaupgrade group.com.shivamhwp.ardiaupgrade ardiaupgrade\" ;;\n  *) echo \"error: ARDIA_IDENTITY must be one of isolated, replacement, fixture, not '$ARDIA_IDENTITY'\"; exit 1 ;;\nesac\nif [ \"$PRODUCT_BUNDLE_IDENTIFIER $ARDIA_APP_GROUP $ARDIA_URL_SCHEME\" != \"$expected\" ]; then\n  echo \"error: $ARDIA_IDENTITY builds must use $expected, got $PRODUCT_BUNDLE_IDENTIFIER $ARDIA_APP_GROUP $ARDIA_URL_SCHEME\"\n  exit 1\nfi\nif [ \"$ARDIA_IDENTITY\" = replacement ]; then\n  echo \"warning: in-place replacement build for $PRODUCT_BUNDLE_IDENTIFIER; installing it replaces the Expo app and imports its data\"\nfi\n"; showEnvVarsInLog = 0; };
+		8CF47FB40359714D8D2783EE = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputFileListPaths = (); inputPaths = (); name = "Check App Identity"; outputFileListPaths = (); outputPaths = (); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "case \"$ARDIA_IDENTITY\" in\n  isolated) expected=\"com.shivamhwp.ardiarust group.com.shivamhwp.ardiarust ardiarust\" ;;\n  replacement) expected=\"com.ardia.browser.ios group.com.ardia.browser.ios ardia\" ;;\n  fixture) expected=\"com.shivamhwp.ardiaupgrade group.com.shivamhwp.ardiaupgrade ardiaupgrade\" ;;\n  eldeea) expected=\"com.lubomirdlhy.eldeea group.com.lubomirdlhy.eldeea eldeea\" ;;\n  *) echo \"error: ARDIA_IDENTITY must be one of isolated, replacement, fixture, eldeea, not '$ARDIA_IDENTITY'\"; exit 1 ;;\nesac\nif [ \"$PRODUCT_BUNDLE_IDENTIFIER $ARDIA_APP_GROUP $ARDIA_URL_SCHEME\" != \"$expected\" ]; then\n  echo \"error: $ARDIA_IDENTITY builds must use $expected, got $PRODUCT_BUNDLE_IDENTIFIER $ARDIA_APP_GROUP $ARDIA_URL_SCHEME\"\n  exit 1\nfi\nif [ \"$ARDIA_IDENTITY\" = replacement ]; then\n  echo \"warning: in-place replacement build for $PRODUCT_BUNDLE_IDENTIFIER; installing it replaces the Expo app and imports its data\"\nfi\n"; showEnvVarsInLog = 0; };
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -278,6 +278,7 @@
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ARDIA_APP_GROUP = "$(ARDIA_APP_GROUP_$(ARDIA_IDENTITY))";
+				ARDIA_APP_GROUP_eldeea = group.com.lubomirdlhy.eldeea;
 				ARDIA_APP_GROUP_fixture = group.com.shivamhwp.ardiaupgrade;
 				ARDIA_APP_GROUP_isolated = group.com.shivamhwp.ardiarust;
 				ARDIA_APP_GROUP_replacement = group.com.ardia.browser.ios;
@@ -285,20 +286,23 @@
 				ARDIA_BUILD_DIRTY = "";
 				ARDIA_BUILD_SOURCE = "";
 				ARDIA_BUNDLE_ROOT = "$(ARDIA_BUNDLE_ROOT_$(ARDIA_IDENTITY))";
+				ARDIA_BUNDLE_ROOT_eldeea = com.lubomirdlhy.eldeea;
 				ARDIA_BUNDLE_ROOT_fixture = com.shivamhwp.ardiaupgrade;
 				ARDIA_BUNDLE_ROOT_isolated = com.shivamhwp.ardiarust;
 				ARDIA_BUNDLE_ROOT_replacement = com.ardia.browser.ios;
-				ARDIA_DEFAULT_BROWSER = YES;
+				ARDIA_DEFAULT_BROWSER = NO;
 				ARDIA_DISPLAY_NAME = "$(ARDIA_DISPLAY_NAME_$(ARDIA_IDENTITY))";
+				ARDIA_DISPLAY_NAME_eldeea = Eldeea;
 				ARDIA_DISPLAY_NAME_fixture = "Ardia Upgrade";
 				ARDIA_DISPLAY_NAME_isolated = "Ardia Rust";
 				ARDIA_DISPLAY_NAME_replacement = Ardia;
 				ARDIA_ENTITLEMENTS_NO = "";
 				ARDIA_ENTITLEMENTS_YES = "-DefaultBrowser";
-				ARDIA_IDENTITY = isolated;
+				ARDIA_IDENTITY = eldeea;
 				ARDIA_RELEASE_VERSION = "";
 				ARDIA_TEST_BUILD = YES;
 				ARDIA_URL_SCHEME = "$(ARDIA_URL_SCHEME_$(ARDIA_IDENTITY))";
+				ARDIA_URL_SCHEME_eldeea = eldeea;
 				ARDIA_URL_SCHEME_fixture = ardiaupgrade;
 				ARDIA_URL_SCHEME_isolated = ardiarust;
 				ARDIA_URL_SCHEME_replacement = ardia;
@@ -309,7 +313,7 @@
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = dwarf;
-				DEVELOPMENT_TEAM = U5L5T3NGVV;
+				DEVELOPMENT_TEAM = JKKTH6BN85;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -346,6 +350,7 @@
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ARDIA_APP_GROUP = "$(ARDIA_APP_GROUP_$(ARDIA_IDENTITY))";
+				ARDIA_APP_GROUP_eldeea = group.com.lubomirdlhy.eldeea;
 				ARDIA_APP_GROUP_fixture = group.com.shivamhwp.ardiaupgrade;
 				ARDIA_APP_GROUP_isolated = group.com.shivamhwp.ardiarust;
 				ARDIA_APP_GROUP_replacement = group.com.ardia.browser.ios;
@@ -353,20 +358,23 @@
 				ARDIA_BUILD_DIRTY = "";
 				ARDIA_BUILD_SOURCE = "";
 				ARDIA_BUNDLE_ROOT = "$(ARDIA_BUNDLE_ROOT_$(ARDIA_IDENTITY))";
+				ARDIA_BUNDLE_ROOT_eldeea = com.lubomirdlhy.eldeea;
 				ARDIA_BUNDLE_ROOT_fixture = com.shivamhwp.ardiaupgrade;
 				ARDIA_BUNDLE_ROOT_isolated = com.shivamhwp.ardiarust;
 				ARDIA_BUNDLE_ROOT_replacement = com.ardia.browser.ios;
-				ARDIA_DEFAULT_BROWSER = YES;
+				ARDIA_DEFAULT_BROWSER = NO;
 				ARDIA_DISPLAY_NAME = "$(ARDIA_DISPLAY_NAME_$(ARDIA_IDENTITY))";
+				ARDIA_DISPLAY_NAME_eldeea = Eldeea;
 				ARDIA_DISPLAY_NAME_fixture = "Ardia Upgrade";
 				ARDIA_DISPLAY_NAME_isolated = "Ardia Rust";
 				ARDIA_DISPLAY_NAME_replacement = Ardia;
 				ARDIA_ENTITLEMENTS_NO = "";
 				ARDIA_ENTITLEMENTS_YES = "-DefaultBrowser";
-				ARDIA_IDENTITY = isolated;
+				ARDIA_IDENTITY = eldeea;
 				ARDIA_RELEASE_VERSION = "";
 				ARDIA_TEST_BUILD = NO;
 				ARDIA_URL_SCHEME = "$(ARDIA_URL_SCHEME_$(ARDIA_IDENTITY))";
+				ARDIA_URL_SCHEME_eldeea = eldeea;
 				ARDIA_URL_SCHEME_fixture = ardiaupgrade;
 				ARDIA_URL_SCHEME_isolated = ardiarust;
 				ARDIA_URL_SCHEME_replacement = ardia;
@@ -376,7 +384,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				DEVELOPMENT_TEAM = U5L5T3NGVV;
+				DEVELOPMENT_TEAM = JKKTH6BN85;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
