@@ -1,7 +1,7 @@
 {
   "name": "ardia",
   "private": true,
-  "packageManager": "pnpm@12.21.0",
+  "packageManager": "pnpm@12.30.1",
   "engines": {
     "node": ">=24"
   },
@@ -16,9 +16,9 @@
   },
   "devDependencies": {
     "esbuild": "0.28.2",
-    "tsrs": "7.1.0-beta.tsrs4",
-    "turbo": "^2.11.14",
-    "typescript": "~5.9.2",
+    "tsrs": "7.1.0",
+    "turbo": "^2.11.17",
+    "typescript": "~6.0.3",
     "yaml": "2.9.1"
   },
   "license": "SEE LICENSE IN NOTICE"

@@ -24,7 +24,7 @@ function createFixture(t) {
   const seed = join(root, "seed");
   const bin = join(root, "bin");
   const cgroup = join(root, "cgroup");
-  const pnpmBin = join(base, "pnpm-12.21.0/node_modules/.bin");
+  const pnpmBin = join(base, "pnpm-12.30.1/node_modules/.bin");
 
   mkdirSync(home, { recursive: true });
   mkdirSync(join(base, "tmp"), { recursive: true });
@@ -126,7 +126,7 @@ sys.exit(0)
   git(root, ["init", "--bare", "-b", "main", origin]);
   mkdirSync(join(seed, "apps/phone/android"), { recursive: true });
   git(seed, ["init", "-b", "main"]);
-  writeFileSync(join(seed, "apps/phone/package.json"), JSON.stringify({ packageManager: "pnpm@12.21.0" }, null, 2) + "\n");
+  writeFileSync(join(seed, "apps/phone/package.json"), JSON.stringify({ packageManager: "pnpm@12.30.1" }, null, 2) + "\n");
   writeExecutable(join(seed, "apps/phone/android/gradlew"), gradlew);
   git(seed, ["add", "."]);
   git(seed, ["commit", "-m", "seed"]);
