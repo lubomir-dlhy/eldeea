@@ -6,6 +6,6 @@
     "build": "doccupine build"
   },
   "dependencies": {
-    "doccupine": "0.1.6"
+    "doccupine": "0.1.7"
   }
 }

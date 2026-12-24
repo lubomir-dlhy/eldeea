@@ -11,23 +11,23 @@
     "typecheck": "node scripts/check-design.mjs && tsrs --noEmit"
   },
   "dependencies": {
-    "@fontsource-variable/martian-mono": "^5.3.0",
-    "@remotion/bundler": "4.0.529",
-    "@remotion/cli": "4.0.529",
-    "@remotion/media": "4.0.529",
-    "@remotion/player": "4.0.529",
-    "@remotion/renderer": "4.0.529",
-    "@remotion/studio": "4.0.529",
-    "@remotion/zod-types": "4.0.529",
-    "allo-font": "^1.0.3",
-    "react": "19.2.3",
-    "react-dom": "19.2.3",
-    "remotion": "4.0.529",
-    "zod": "4.5.4"
+    "@fontsource-variable/martian-mono": "^5.3.1",
+    "@remotion/bundler": "4.0.551",
+    "@remotion/cli": "4.0.551",
+    "@remotion/media": "4.0.551",
+    "@remotion/player": "4.0.551",
+    "@remotion/renderer": "4.0.551",
+    "@remotion/studio": "4.0.551",
+    "@remotion/zod-types": "4.0.551",
+    "allo-font": "^1.2.5",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.551",
+    "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/react": "19.2.7",
-    "@types/react-dom": "19.2.3",
-    "tsrs": "7.1.0-beta.tsrs4"
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "tsrs": "7.1.0"
   }
 }
