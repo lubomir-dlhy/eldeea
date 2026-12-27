@@ -16,6 +16,7 @@ public final class WebTab: NSObject {
   private var observations: [NSKeyValueObservation] = []
   private var scrollTracker = ScrollDirectionTracker()
   private(set) var recovery = PageProcessRecovery()
+  private var onlineRetry = OnlineRetry()
   private var refreshHold = PullRefreshHold()
   private var refreshTimeout: Task<Void, Never>?
   private var snapshotTask: Task<Void, Never>?
@@ -98,6 +99,15 @@ public final class WebTab: NSObject {
     guard let view = ensureWebView(), restoring == nil else { return }
     guard !startPending(in: view) else { return }
     if recovery.pageShown() == .reload { restartAfterProcessEnded(in: view) }
+    session?.retryIfBackOnline(self)
+  }
+
+  func retryIfBackOnline(returns: Int) {
+    guard state.isLive, webView != nil, state.failure != nil, !state.isRetrying, !state.isLoading, onlineRetry.takeRetry(returns: returns),
+      let failing = state.failure?.failingURL
+    else { return }
+    state.isRetrying = true
+    open(failing)
   }
 
   var isWaitingToBeShown: Bool { backgroundURL != nil }
@@ -160,6 +170,11 @@ public final class WebTab: NSObject {
   }
 
   public func load(_ url: URL) {
+    onlineRetry.personAsked()
+    open(url)
+  }
+
+  private func open(_ url: URL) {
     guard NavigationPolicy.isWebPage(url) else { return }
     state.failure = nil
     pendingTransition = .typed
@@ -694,6 +709,7 @@ extension WebTab: WKNavigationDelegate {
       guard webView === self.webView, case .accepted = answer else { return (.cancel, preferences) }
       return (.download, preferences)
     case .web:
+      if navigationAction.targetFrame?.isMainFrame == true { onlineRetry.requested(method: navigationAction.request.httpMethod) }
       if isMainFrame, let session {
         session.blocker.prepare(webView.configuration.userContentController, forHost: request.url?.host(), isPrivate: isPrivate)
       }
@@ -723,6 +739,7 @@ extension WebTab: WKNavigationDelegate {
     guard webView === self.webView else { return }
     startedGeneration &+= 1
     isProvisional = true
+    onlineRetry.started(returns: session?.connectionReturns ?? 0)
     state.failure = nil
     refusedSite = nil
     snapshotTask?.cancel()
@@ -737,6 +754,7 @@ extension WebTab: WKNavigationDelegate {
     let transition = pendingTransition ?? .other
     pendingTransition = nil
     recovery.pageCommitted(host: webView.url?.host())
+    onlineRetry.committed()
     state.hasPainted = true
     probeScreen()
     resetMedia()
@@ -786,6 +804,8 @@ extension WebTab: WKNavigationDelegate {
     state.hasPainted = true
     state.isOnScreen = true
     finishElementZap()
+    onlineRetry.failed(failure)
+    session?.retryIfBackOnline(self)
   }
 
   public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

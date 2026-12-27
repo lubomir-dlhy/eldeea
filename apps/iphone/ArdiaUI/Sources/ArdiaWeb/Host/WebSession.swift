@@ -59,6 +59,11 @@ public final class WebSession {
   @ObservationIgnored private var appObservers: [any NSObjectProtocol] = []
   @ObservationIgnored private var mediaDeparture = MediaDeparture()
   @ObservationIgnored private var floatGrace: Task<Void, Never>?
+  @ObservationIgnored private(set) var connectionReturns = 0
+  @ObservationIgnored private var isOnline = true
+  @ObservationIgnored private var isInBackground = false
+  @ObservationIgnored private var connectionWatch: Task<Void, Never>?
+  @ObservationIgnored private let connection: () -> AsyncStream<Bool>
   #if canImport(ActivityKit)
   @ObservationIgnored private let liveActivities = DownloadLiveActivities()
   #endif
@@ -67,8 +72,10 @@ public final class WebSession {
     snapshots: TabSnapshotStore = TabSnapshotStore(),
     downloads: DownloadCenter = DownloadCenter(),
     sessions: SessionStateStore = .standard(),
-    blocker: ContentBlocker = ContentBlocker()
+    blocker: ContentBlocker = ContentBlocker(),
+    connection: @escaping () -> AsyncStream<Bool> = OnlineRetry.systemConnection
   ) {
+    self.connection = connection
     self.snapshots = snapshots
     self.downloads = downloads
     self.sessions = sessions
@@ -112,6 +119,35 @@ public final class WebSession {
       blocker.source = CoreContentRuleSource(core: model.core, bundledDirectory: bundled) { Self.bundledLists(in: bundled) }
     }
     Task { await blocker.refresh(isPrivate: false) }
+    watchConnection()
+  }
+
+  private func watchConnection() {
+    guard connectionWatch == nil else { return }
+    connectionWatch = Task { [weak self, connection] in
+      for await online in connection() {
+        guard let self else { return }
+        self.connectionChanged(online)
+      }
+    }
+  }
+
+  private func connectionChanged(_ online: Bool) {
+    guard online != isOnline else { return }
+    isOnline = online
+    guard online else { return }
+    connectionReturns += 1
+    retryIfBackOnline()
+  }
+
+  public func retryIfBackOnline() {
+    guard liveTabID == model?.selectedTab?.id else { return }
+    for tab in [liveTab, peek?.tab].compactMap(\.self) { retryIfBackOnline(tab) }
+  }
+
+  func retryIfBackOnline(_ tab: WebTab) {
+    guard isOnline, !isInBackground, model?.shell.search == nil else { return }
+    tab.retryIfBackOnline(returns: connectionReturns)
   }
 
   public func tab(for core: CoreTab) -> WebTab {
@@ -206,6 +242,7 @@ public final class WebSession {
   }
 
   private func appDidEnterBackground() {
+    isInBackground = true
     floatGrace?.cancel()
     let supported = AVPictureInPictureController.isPictureInPictureSupported()
     guard let leaving = mediaDeparture.left(keepsPlaying: mediaPreferences.keepsPlaying, pictureInPictureSupported: supported) else { return }
@@ -225,6 +262,8 @@ public final class WebSession {
   }
 
   private func appDidBecomeActive() {
+    isInBackground = false
+    retryIfBackOnline()
     mediaDeparture.returned()
     floatGrace?.cancel()
     floatGrace = nil
