@@ -1,14 +1,17 @@
 use crate::cancel::CancelToken;
-use crate::folder::{FolderError, SyncFolder};
+use crate::folder::{FolderEntry, FolderError, SyncFolder};
 use crate::keys::SyncKeys;
 use ardia_sync_core::vault::{Name, classify, file_name};
 use ardia_sync_merge::{Listing, Millis};
-use std::collections::HashSet;
+use parking_lot::Mutex;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     pub max_file_bytes: u64,
     pub max_read_bytes: u64,
+    pub reads_at_once: usize,
 }
 
 impl Default for Limits {
@@ -16,6 +19,7 @@ impl Default for Limits {
         Limits {
             max_file_bytes: 64 * 1024 * 1024,
             max_read_bytes: 96 * 1024 * 1024,
+            reads_at_once: 8,
         }
     }
 }
@@ -32,10 +36,29 @@ pub enum VaultError {
     Folder(#[from] FolderError),
 }
 
+const FEWEST_READ_TOGETHER: usize = 4;
+
+struct ReadAhead {
+    bytes: u64,
+    plain: Result<Option<String>, FolderError>,
+}
+
 #[derive(Debug, Default)]
 pub struct VaultListing {
     pub listing: Listing,
     pub timed_out: bool,
+}
+
+impl VaultListing {
+    fn cut_off(mut self, ahead: HashMap<String, ReadAhead>) -> VaultListing {
+        self.timed_out = true;
+        let read = ahead.into_iter().filter_map(|(id, read)| {
+            let plain = read.plain.ok()??;
+            Some((id, plain))
+        });
+        self.listing.files.extend(read);
+        self
+    }
 }
 
 pub struct Vault<'a> {
@@ -70,6 +93,75 @@ impl Vault<'_> {
         }
     }
 
+    fn read_file(&self, path: &str, scope_tag: &str, id: &str) -> ReadAhead {
+        match self.folder.read(path, self.limits.max_file_bytes) {
+            Ok(sealed) => ReadAhead {
+                bytes: sealed.len() as u64,
+                plain: Ok(self
+                    .keys
+                    .open(&sealed, scope_tag, id)
+                    .ok()
+                    .map(|plain| String::from_utf8_lossy(&plain).into_owned())),
+            },
+            Err(error) => ReadAhead {
+                bytes: 0,
+                plain: Err(error),
+            },
+        }
+    }
+
+    fn read_ahead(
+        &self,
+        directory: &str,
+        scope_tag: &str,
+        entries: &[FolderEntry],
+        known: &HashSet<&str>,
+    ) -> HashMap<String, ReadAhead> {
+        let mut room = self.limits.max_read_bytes;
+        let mut wanted: Vec<(&str, String)> = Vec::new();
+        for entry in entries.iter().filter(|e| !e.directory && e.downloaded) {
+            if let Name::File(id) = classify(&entry.name)
+                && !known.contains(id.as_str())
+                && entry.size <= room.min(self.limits.max_file_bytes)
+            {
+                room -= entry.size;
+                wanted.push((&entry.name, id));
+            }
+        }
+        let done = Mutex::new(HashMap::new());
+        let readers = self.limits.reads_at_once.min(wanted.len());
+        if readers < 2 || wanted.len() < FEWEST_READ_TOGETHER {
+            return done.into_inner();
+        }
+        let next = AtomicUsize::new(0);
+        let bytes = AtomicU64::new(0);
+        let stopped = AtomicBool::new(false);
+        let reader = || {
+            while !stopped.load(Ordering::Relaxed)
+                && bytes.load(Ordering::Relaxed) < self.limits.max_read_bytes
+                && !self.cancel.is_cancelled()
+                && let Some((name, id)) = wanted.get(next.fetch_add(1, Ordering::Relaxed))
+            {
+                let read = self.read_file(&format!("{directory}/{name}"), scope_tag, id);
+                bytes.fetch_add(read.bytes, Ordering::Relaxed);
+                if matches!(read.plain, Err(FolderError::TimedOut)) {
+                    stopped.store(true, Ordering::Relaxed);
+                }
+                done.lock().insert(id.clone(), read);
+            }
+        };
+        std::thread::scope(|threads| {
+            for _ in 1..readers {
+                let named = std::thread::Builder::new().name("ardia-sync-read".to_owned());
+                if named.spawn_scoped(threads, reader).is_err() {
+                    break;
+                }
+            }
+            reader();
+        });
+        done.into_inner()
+    }
+
     pub fn read(&self, scope: &str, known: &[String]) -> Result<VaultListing, FolderError> {
         let mut out = VaultListing::default();
         let directory = self.scope_path(scope);
@@ -81,6 +173,7 @@ impl Vault<'_> {
         };
         entries.sort_by(|a, b| a.name.cmp(&b.name));
         let known: HashSet<&str> = known.iter().map(String::as_str).collect();
+        let mut ahead = self.read_ahead(&directory, &scope_tag, &entries, &known);
         let mut present: HashSet<String> = HashSet::new();
         let mut budget = self.limits.max_read_bytes;
         let listing = &mut out.listing;
@@ -119,26 +212,21 @@ impl Vault<'_> {
                         listing.pending.push(id);
                         continue;
                     }
-                    if self.cancel.is_cancelled() {
-                        out.timed_out = true;
-                        return Ok(out);
-                    }
-                    match self.folder.read(&path, self.limits.max_file_bytes) {
-                        Ok(sealed) => {
-                            budget = budget.saturating_sub(sealed.len() as u64);
-                            match self.keys.open(&sealed, &scope_tag, &id) {
-                                Ok(plain) => listing
-                                    .files
-                                    .push((id, String::from_utf8_lossy(&plain).into_owned())),
-                                Err(_) => listing.damaged.push((id, age())),
-                            }
+                    let read = match ahead.remove(&id) {
+                        Some(read) => read,
+                        None if self.cancel.is_cancelled() => {
+                            return Ok(out.cut_off(ahead));
                         }
+                        None => self.read_file(&path, &scope_tag, &id),
+                    };
+                    budget = budget.saturating_sub(read.bytes);
+                    match read.plain {
+                        Ok(Some(plain)) => listing.files.push((id, plain)),
                         Err(FolderError::TimedOut) => {
-                            out.timed_out = true;
-                            return Ok(out);
+                            return Ok(out.cut_off(ahead));
                         }
                         Err(FolderError::Missing) => {}
-                        Err(_) => listing.damaged.push((id, age())),
+                        Ok(None) | Err(_) => listing.damaged.push((id, age())),
                     }
                 }
                 Name::Other => {}

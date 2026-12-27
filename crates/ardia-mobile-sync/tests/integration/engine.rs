@@ -568,6 +568,7 @@ fn a_huge_folder_is_read_in_bounded_steps_and_odd_files_are_left_alone() {
     let limits = Limits {
         max_file_bytes: 64 * 1024,
         max_read_bytes: 100 * 1024,
+        ..Limits::default()
     };
     let mut engine = SyncEngine::new(
         "hugeaaaaaaaaaaaaaaaaaaaaaa",

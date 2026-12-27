@@ -3,6 +3,7 @@ mod common;
 
 mod crypto;
 mod engine;
+mod parallel;
 mod properties;
 mod pure;
 mod scenarios;
