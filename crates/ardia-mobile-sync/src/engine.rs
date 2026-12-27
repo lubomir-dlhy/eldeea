@@ -8,7 +8,7 @@ use crate::companion::{Companion, CompanionError, CycleInput, LoadInput, View};
 use crate::error::SyncError;
 use crate::folder::SyncFolder;
 use crate::host::ChainStatus;
-use crate::keys::{SyncKeys, is_tag};
+use crate::keys::{PasswordKeys, SyncKeys, is_tag};
 use crate::store::{LocalFile, LocalStore};
 use crate::vault::{Limits, Vault};
 use actions::saved;
@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::Instant;
 
@@ -153,7 +153,7 @@ static TOKENS: AtomicU64 = AtomicU64::new(1);
 
 pub struct SyncEngine {
     device: String,
-    keys: SyncKeys,
+    keys: Arc<SyncKeys>,
     folder: Arc<dyn SyncFolder>,
     folder_identity: String,
     store: Arc<dyn LocalStore>,
@@ -161,7 +161,7 @@ pub struct SyncEngine {
     journal: RefCell<SyncJournal>,
     chain_seen: Cell<bool>,
     loaded: bool,
-    retired: bool,
+    retired: Arc<AtomicBool>,
     cancel: CancelToken,
     options: EngineOptions,
     token: u64,
@@ -172,7 +172,7 @@ impl std::fmt::Debug for SyncEngine {
         f.debug_struct("SyncEngine")
             .field("device", &self.device)
             .field("loaded", &self.loaded)
-            .field("retired", &self.retired)
+            .field("retired", &self.is_retired())
             .finish_non_exhaustive()
     }
 }
@@ -211,7 +211,7 @@ impl SyncEngine {
         }
         Ok(SyncEngine {
             device: device_id.to_owned(),
-            keys,
+            keys: Arc::new(keys),
             folder,
             folder_identity: folder_identity.to_owned(),
             store,
@@ -219,7 +219,7 @@ impl SyncEngine {
             journal: RefCell::new(SyncJournal::default()),
             chain_seen: Cell::new(options.chain_seen),
             loaded: false,
-            retired: false,
+            retired: Arc::default(),
             cancel: CancelToken::new(),
             options,
             token,
@@ -274,8 +274,19 @@ impl SyncEngine {
         }
     }
 
+    pub fn password_keys(&self) -> PasswordKeys {
+        PasswordKeys {
+            keys: Arc::clone(&self.keys),
+            retired: Arc::clone(&self.retired),
+        }
+    }
+
+    fn is_retired(&self) -> bool {
+        self.retired.load(Ordering::Acquire)
+    }
+
     fn check_live(&self) -> Result<(), SyncError> {
-        if self.retired {
+        if self.is_retired() {
             Err(SyncError::Retired)
         } else {
             Ok(())
@@ -509,7 +520,7 @@ impl SyncEngine {
     }
 
     pub fn cached_snapshot(&self) -> CachedSnapshot {
-        if self.retired {
+        if self.is_retired() {
             return CachedSnapshot::Unreadable;
         }
         match read_sealed(self.store.as_ref(), &self.keys, LocalFile::Snapshot) {
@@ -583,10 +594,9 @@ impl SyncEngine {
     }
 
     pub fn retire(&mut self) {
-        if self.retired {
+        if self.retired.swap(true, Ordering::AcqRel) {
             return;
         }
-        self.retired = true;
         self.cancel.cancel();
         self.companion.unload();
         self.loaded = false;

@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use ardia_mobile_sync::companion::send_state::SendState;
 use ardia_mobile_sync::engine::{CachedSnapshot, FolderCheck};
+use ardia_mobile_sync::keys::PasswordKeys;
 use ardia_mobile_sync::{
     ChainStatus, CycleOutcome, EngineOptions, HistoryRemoval, LocalBrowsing, ReceivedTab,
     SyncEngine, SyncError,
@@ -82,6 +83,7 @@ pub struct SyncSession {
     inner: Arc<Inner>,
     lane: Lane,
     engine: Arc<Mutex<SyncEngine>>,
+    passwords: PasswordKeys,
     cancel: ardia_mobile_sync::CancelToken,
     device_id: String,
 }
@@ -124,6 +126,7 @@ impl SyncSession {
             })
             .await?;
         let cancel = engine.cancel_token();
+        let passwords = engine.password_keys();
         let engine = Arc::new(Mutex::new(engine));
         inner.desk.attach(&engine);
         if let CachedSnapshot::Read(snapshot) = &cached {
@@ -134,6 +137,7 @@ impl SyncSession {
             inner,
             lane,
             engine,
+            passwords,
             cancel,
             device_id,
         });
@@ -317,6 +321,7 @@ impl SyncSession {
         .await
     }
 
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)]
     pub async fn seal_password(
         &self,
         password: String,
@@ -327,10 +332,10 @@ impl SyncSession {
         checked_text(&password, "password")?;
         checked_text(&origin, "origin")?;
         checked_text(&username, "username")?;
-        self.with_engine(move |engine| Ok(engine.seal_password(&password, &origin, &username)?))
-            .await
+        Ok(self.passwords.seal(&password, &origin, &username)?)
     }
 
+    #[allow(clippy::unused_async, clippy::unused_async_trait_impl)]
     pub async fn open_password(
         &self,
         sealed: String,
@@ -338,11 +343,8 @@ impl SyncSession {
         username: String,
     ) -> CoreResult<String> {
         checked_text(&sealed, "sealed")?;
-        self.with_engine(move |engine| {
-            let opened = engine.open_password(&sealed, &origin, &username)?;
-            Ok(opened.as_str().to_owned())
-        })
-        .await
+        let opened = self.passwords.open(&sealed, &origin, &username)?;
+        Ok(opened.as_str().to_owned())
     }
 
     pub async fn change_folder(
