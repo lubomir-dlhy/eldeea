@@ -159,6 +159,7 @@ pub struct SyncEngine {
     store: Arc<dyn LocalStore>,
     companion: Companion,
     journal: RefCell<SyncJournal>,
+    unmerged_on_disk: Cell<bool>,
     chain_seen: Cell<bool>,
     loaded: bool,
     retired: bool,
@@ -217,6 +218,7 @@ impl SyncEngine {
             store,
             companion: Companion::new(),
             journal: RefCell::new(SyncJournal::default()),
+            unmerged_on_disk: Cell::new(false),
             chain_seen: Cell::new(options.chain_seen),
             loaded: false,
             retired: false,
@@ -303,8 +305,11 @@ impl SyncEngine {
             keys: &self.keys,
             device: &self.device,
             journal: &self.journal,
+            unmerged_on_disk: &self.unmerged_on_disk,
             chain_seen: &self.chain_seen,
             timed_out: Cell::new(false),
+            read_more: Cell::new(false),
+            merged: RefCell::default(),
             file_ids: &self.options.file_ids,
             now: &self.options.now,
         };
@@ -383,6 +388,7 @@ impl SyncEngine {
             journal: Some(journal.batches()),
             ghosts,
         };
+        self.unmerged_on_disk.set(!journal.unmerged.is_empty());
         *self.journal.borrow_mut() = journal;
         let (result, _) = self.with_host(|companion, host, now| companion.load(input, host, now));
         match result {
@@ -450,7 +456,13 @@ impl SyncEngine {
             },
         };
         let (result, timed_out) = self.with_host(|companion, host, now| {
-            companion.cycle(&input, host, now).map(|out| (out, now))
+            let result = companion.cycle(&input, host, now);
+            match &result {
+                Ok(out) if out.saved && out.status == ChainStatus::Ok => host.forget_unmerged(),
+                Err(_) if !retiring => host.keep_progress(companion),
+                _ => {}
+            }
+            result.map(|out| (out, now))
         });
         let (output, now) = match result {
             Ok(out) => out,
@@ -575,6 +587,7 @@ impl SyncEngine {
             self.store.remove(file).ok();
         }
         *self.journal.borrow_mut() = SyncJournal::default();
+        self.unmerged_on_disk.set(false);
     }
 
     pub fn set_aside(&mut self, reason: &str) {

@@ -3,7 +3,7 @@ use crate::folder::{FolderError, SyncFolder};
 use crate::keys::SyncKeys;
 use ardia_sync_core::vault::{Name, classify, file_name};
 use ardia_sync_merge::{Listing, Millis};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
@@ -71,6 +71,15 @@ impl Vault<'_> {
     }
 
     pub fn read(&self, scope: &str, known: &[String]) -> Result<VaultListing, FolderError> {
+        self.resume(scope, known, &mut BTreeMap::new())
+    }
+
+    pub fn resume(
+        &self,
+        scope: &str,
+        known: &[String],
+        already_read: &mut BTreeMap<String, String>,
+    ) -> Result<VaultListing, FolderError> {
         let mut out = VaultListing::default();
         let directory = self.scope_path(scope);
         let scope_tag = self.keys.scope_tag(scope);
@@ -80,6 +89,16 @@ impl Vault<'_> {
             Err(e) => return Err(e),
         };
         entries.sort_by(|a, b| a.name.cmp(&b.name));
+        if !already_read.is_empty() {
+            let listed: HashSet<String> = entries
+                .iter()
+                .filter_map(|e| match classify(&e.name) {
+                    Name::Pending(id) | Name::File(id) => Some(id),
+                    Name::Other => None,
+                })
+                .collect();
+            already_read.retain(|id, _| listed.contains(id));
+        }
         let known: HashSet<&str> = known.iter().map(String::as_str).collect();
         let mut present: HashSet<String> = HashSet::new();
         let mut budget = self.limits.max_read_bytes;
@@ -117,6 +136,11 @@ impl Vault<'_> {
                     }
                     if entry.size > budget {
                         listing.pending.push(id);
+                        continue;
+                    }
+                    if let Some(payload) = already_read.get(&id) {
+                        budget = budget.saturating_sub(entry.size);
+                        listing.files.push((id, payload.clone()));
                         continue;
                     }
                     if self.cancel.is_cancelled() {
