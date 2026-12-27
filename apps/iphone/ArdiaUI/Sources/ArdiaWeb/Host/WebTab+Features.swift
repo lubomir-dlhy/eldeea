@@ -108,7 +108,7 @@ extension WebTab {
   func receiveLogin(_ message: WKScriptMessage) {
     guard message.webView === webView, !isPrivate, message.frameInfo.isMainFrame, message.world.name == PasswordScripts.worldName,
       let report = LoginReport.parse(message.body), loginArmed.accepts(report, at: ProcessInfo.processInfo.systemUptime),
-      let session, state.isLive || (isWaitingToBeShown && report == .focus), state.failure == nil, state.shownSecurity == .secure,
+      let session, state.isLive, state.failure == nil, state.shownSecurity == .secure,
       let origin = LoginOrigin(url: webView?.url),
       message.frameInfo.securityOrigin.protocol == "https",
       message.frameInfo.securityOrigin.host.lowercased() == webView?.url?.host(percentEncoded: false)?.lowercased()

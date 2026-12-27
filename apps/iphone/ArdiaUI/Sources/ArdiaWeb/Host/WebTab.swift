@@ -113,8 +113,8 @@ public final class WebTab: NSObject {
     startPending(in: view)
   }
 
-  private func startOverWhenShown() -> Bool {
-    guard let address = backgroundURL else { return false }
+  private func startOverWhenShown(after error: NSError, at failingURL: URL?) -> Bool {
+    guard let address = backgroundURL, navigationCounter == 0, failingURL == address, PageFailure.neverReachedServer(error) else { return false }
     unload()
     pendingState = nil
     pendingURL = address
@@ -128,6 +128,10 @@ public final class WebTab: NSObject {
 
   private func stopWaitingToBeShown() {
     backgroundURL = nil
+    resumeShownWaiters()
+  }
+
+  private func resumeShownWaiters() {
     let waiters = shownWaiters
     shownWaiters.removeAll()
     for waiter in waiters { waiter.resume() }
@@ -704,7 +708,6 @@ extension WebTab: WKNavigationDelegate {
     guard ResponseDownload.wanted(canShow: navigationResponse.canShowMIMEType, isMainFrame: navigationResponse.isForMainFrame, disposition: disposition) else {
       return .allow
     }
-    if navigationResponse.isForMainFrame, startOverWhenShown() { return .cancel }
     let canView = navigationResponse.canShowMIMEType
     let name = DownloadName.shown(suggested: navigationResponse.response.suggestedFilename, url: navigationResponse.response.url)
     let answer = await ask(.download(fileName: name, canView: canView), host: navigationResponse.response.url?.host() ?? state.barHost)
@@ -737,6 +740,7 @@ extension WebTab: WKNavigationDelegate {
     state.hasPainted = true
     probeScreen()
     resetMedia()
+    resumeShownWaiters()
     state.cancelRequests()
     pageChangedForFeatures()
     elementZapPageChanged()
@@ -774,7 +778,7 @@ extension WebTab: WKNavigationDelegate {
     let failingURL = (error.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? (provisional ? nil : webView.url)
     let certificate = Self.leafCertificate(of: Self.trust(in: error.userInfo[NSURLErrorFailingURLPeerTrustErrorKey]))
     guard let failure = PageFailure.from(domain: error.domain, code: error.code, failingURL: failingURL, hasCertificate: certificate != nil) else { return }
-    guard !startOverWhenShown() else { return }
+    guard !startOverWhenShown(after: error, at: failingURL) else { return }
     refusedSite = failure.canVisitAnyway ? UntrustedSite(url: failingURL, certificate: certificate) : nil
     state.failure = refusedSite == nil && failure.kind == .notPrivate ? PageFailure(
       kind: failure.kind, title: failure.title, message: failure.message, failingURL: failure.failingURL, canVisitAnyway: false
