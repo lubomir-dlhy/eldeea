@@ -12,6 +12,10 @@ public final class DownloadCenter: NSObject {
       case running
       case finished(URL)
       case failed(DownloadFailureReason)
+
+      var isFailure: Bool {
+        if case .failed = self { true } else { false }
+      }
     }
 
     public let id: UUID
@@ -22,6 +26,28 @@ public final class DownloadCenter: NSObject {
     public var expected: Int64?
     public var phase: Phase = .running
     public var site: String?
+    public var source: URL?
+  }
+
+  private struct FileMark: Equatable {
+    let number: UInt64
+    let size: UInt64
+
+    init?(_ file: URL) {
+      guard let found = try? FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false)) as NSDictionary else { return nil }
+      number = UInt64(found.fileSystemFileNumber())
+      size = found.fileSize()
+    }
+  }
+
+  private struct Attempt {
+    let request: URLRequest?
+    let configuration: WKWebViewConfiguration?
+    var partial: URL?
+    var size: Int64?
+    var kept: FileMark?
+    var resumeData: Data?
+    var isResumed = false
   }
 
   public private(set) var items: [Item] = []
@@ -30,6 +56,7 @@ public final class DownloadCenter: NSObject {
   @ObservationIgnored public var onFailure: ((String, DownloadFailureReason) -> Void)?
   @ObservationIgnored public var observer: (any DownloadObserving)?
   @ObservationIgnored private var downloads: [ObjectIdentifier: (id: UUID, download: WKDownload)] = [:]
+  @ObservationIgnored private var attempts: [UUID: Attempt] = [:]
   @ObservationIgnored private var progressWatches: [UUID: [NSKeyValueObservation]] = [:]
   @ObservationIgnored private let directory: URL?
   @ObservationIgnored private let now: () -> TimeInterval
@@ -66,9 +93,75 @@ public final class DownloadCenter: NSObject {
 
   public func track(_ download: WKDownload, isPrivate: Bool, site: String? = nil) {
     let id = UUID()
+    let request = isPrivate ? nil : download.originalRequest.flatMap { $0.httpMethod == "GET" ? $0 : nil }
+    attempts[id] = Attempt(request: request, configuration: isPrivate ? nil : download.webView.map(Self.configuration))
+    items.append(Item(id: id, name: DownloadName.fallback, isPrivate: isPrivate, startedAt: now(), site: site, source: request?.url))
+    follow(download, as: id)
+  }
+
+  private static func configuration(of view: WKWebView) -> WKWebViewConfiguration {
+    let configuration = WKWebViewConfiguration()
+    configuration.websiteDataStore = view.configuration.websiteDataStore
+    configuration.applicationNameForUserAgent = view.configuration.applicationNameForUserAgent
+    return configuration
+  }
+
+  public func retry(_ id: UUID) -> Bool {
+    guard let index = items.firstIndex(where: { $0.id == id }), items[index].phase.isFailure, let attempt = attempts[id],
+      let configuration = attempt.configuration, let request = attempt.request
+    else { return false }
+    let resumeData = attempt.partial.flatMap(FileMark.init) == attempt.kept ? attempt.resumeData : nil
+    let view = WKWebView(frame: .zero, configuration: configuration)
+    let begun: @MainActor (WKDownload) -> Void = { [weak self] download in
+      withExtendedLifetime(view) { self?.follow(download, as: id) }
+    }
+    attempts[id]?.resumeData = nil
+    if resumeData == nil { removePartial(id) }
+    attempts[id]?.kept = nil
+    attempts[id]?.isResumed = resumeData != nil
+    items[index].phase = .running
+    items[index].startedAt = now()
+    if resumeData == nil { items[index].received = 0 }
+    observer?.downloadChanged(items[index])
+    if let resumeData {
+      view.resumeDownload(fromResumeData: resumeData, completionHandler: begun)
+    } else {
+      view.startDownload(using: request, completionHandler: begun)
+    }
+    return true
+  }
+
+  private func restart(_ id: UUID) {
+    guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+    unfollow(id)
+    removePartial(id)
+    items[index].phase = .failed(.network)
+    if !retry(id) { observer?.downloadChanged(items[index]) }
+  }
+
+  public func forget(_ ids: [UUID]) {
+    for id in ids where items.first(where: { $0.id == id })?.phase != .running { discard(id) }
+  }
+
+  private func discard(_ id: UUID) {
+    removePartial(id)
+    attempts[id] = nil
+  }
+
+  private func removePartial(_ id: UUID) {
+    guard let attempt = attempts[id], let file = attempt.partial else { return }
+    attempts[id]?.partial = nil
+    guard attempt.kept == nil || attempt.kept == FileMark(file) else { return }
+    try? FileManager.default.removeItem(at: file)
+  }
+
+  private func follow(_ download: WKDownload, as id: UUID) {
+    guard items.first(where: { $0.id == id })?.phase == .running else {
+      download.cancel { _ in }
+      return
+    }
     download.delegate = self
     downloads[ObjectIdentifier(download)] = (id, download)
-    items.append(Item(id: id, name: DownloadName.fallback, isPrivate: isPrivate, startedAt: now(), site: site))
     let progress = download.progress
     let throttle = Mutex(DownloadProgressThrottle())
     progressWatches[id] = [
@@ -92,14 +185,14 @@ public final class DownloadCenter: NSObject {
   }
 
   public func cancel(_ id: UUID) {
-    guard let entry = downloads.values.first(where: { $0.id == id }) else { return }
-    entry.download.cancel { _ in }
+    downloads.values.first { $0.id == id }?.download.cancel { _ in }
     finish(id, phase: .failed(.cancelled))
   }
 
   public func forgetPrivate() {
     for entry in downloads.values where items.first(where: { $0.id == entry.id })?.isPrivate == true {
       entry.download.cancel { _ in }
+      discard(entry.id)
     }
     items.removeAll { $0.isPrivate && $0.phase == .running }
   }
@@ -115,12 +208,18 @@ public final class DownloadCenter: NSObject {
     downloads[ObjectIdentifier(download)]?.id
   }
 
-  private func finish(_ id: UUID, phase: Item.Phase) {
+  private func unfollow(_ id: UUID) {
     progressWatches[id]?.forEach { $0.invalidate() }
     progressWatches[id] = nil
     downloads = downloads.filter { $0.value.id != id }
+  }
+
+  private func finish(_ id: UUID, phase: Item.Phase) {
+    unfollow(id)
     guard let index = items.firstIndex(where: { $0.id == id }), items[index].phase == .running else { return }
     items[index].phase = phase
+    if phase.isFailure, items[index].isPrivate || attempts[id]?.resumeData == nil { removePartial(id) }
+    if !phase.isFailure || items[index].isPrivate { attempts[id] = nil }
     observer?.downloadChanged(items[index])
     switch phase {
     case .finished:
@@ -134,6 +233,7 @@ public final class DownloadCenter: NSObject {
     let failures = items.indices.filter { if case .failed = items[$0].phase { true } else { false } }
     if failures.count > Self.keptFailures {
       let drop = Set(failures.prefix(failures.count - Self.keptFailures).map { items[$0].id })
+      drop.forEach(discard)
       items.removeAll { drop.contains($0.id) }
     }
   }
@@ -169,6 +269,8 @@ extension DownloadCenter: WKDownloadDelegate {
       return nil
     }
     if let index = items.firstIndex(where: { $0.id == id }) {
+      attempts[id]?.partial = url
+      attempts[id]?.size = response.expectedContentLength > 0 ? response.expectedContentLength : nil
       items[index].name = url.lastPathComponent
       observer?.downloadChanged(items[index])
     }
@@ -195,6 +297,7 @@ extension DownloadCenter: WKDownloadDelegate {
     }
     guard let item = items.first(where: { $0.id == id }) else { return }
     let file = directory.appending(path: item.name)
+    if let attempt = attempts[id], attempt.isResumed, attempt.size.map(UInt64.init) != FileMark(file)?.size { return restart(id) }
     try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: file.path(percentEncoded: false))
     finish(id, phase: .finished(file))
   }
@@ -202,6 +305,10 @@ extension DownloadCenter: WKDownloadDelegate {
   public func download(_ download: WKDownload, didFailWithError error: any Error, resumeData: Data?) {
     guard let id = item(for: download) else { return }
     let error = error as NSError
+    if let attempt = attempts[id], !attempt.isResumed, attempt.size != nil {
+      attempts[id]?.resumeData = resumeData
+      attempts[id]?.kept = attempt.partial.flatMap(FileMark.init)
+    }
     finish(id, phase: .failed(DownloadFailureReason.from(domain: error.domain, code: error.code)))
   }
 }

@@ -83,6 +83,7 @@ nonisolated public struct DownloadItem: Identifiable, Hashable, Sendable {
   public var startedAt: Date
   public var finishedAt: Date?
   public var fileURL: URL?
+  public var canRetry: Bool
 
   public init(
     id: String,
@@ -94,7 +95,8 @@ nonisolated public struct DownloadItem: Identifiable, Hashable, Sendable {
     failure: String? = nil,
     startedAt: Date,
     finishedAt: Date? = nil,
-    fileURL: URL? = nil
+    fileURL: URL? = nil,
+    canRetry: Bool = true
   ) {
     self.id = id
     self.fileName = fileName
@@ -106,5 +108,6 @@ nonisolated public struct DownloadItem: Identifiable, Hashable, Sendable {
     self.startedAt = startedAt
     self.finishedAt = finishedAt
     self.fileURL = fileURL
+    self.canRetry = canRetry
   }
 }

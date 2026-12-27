@@ -10,6 +10,7 @@ struct DownloadsList: View {
   @Environment(LibraryStore.self) private var store
   @State private var items: [DownloadItem]?
   @State private var previewing: URL?
+  @State private var retries = 0
 
   var body: some View {
     Group {
@@ -38,8 +39,16 @@ struct DownloadsList: View {
     }
     .preference(key: LibraryHasFilesKey.self, value: items?.contains { $0.state == .finished } ?? false)
     .quickLookPreview($previewing)
-    .task(id: version) { await load() }
+    .task(id: [version, retries]) {
+      if !isDownloading { await load() }
+      while isDownloading, !Task.isCancelled {
+        try? await Task.sleep(for: .seconds(1))
+        await load()
+      }
+    }
   }
+
+  private var isDownloading: Bool { items?.contains { $0.state == .running || $0.state == .waiting } ?? false }
 
   private func load() async {
     let result = (try? await store.source.downloads()) ?? []
@@ -59,7 +68,8 @@ struct DownloadsList: View {
     let source = store.source
     Task {
       try? await source.retryDownload(id: item.id)
-      await load()
+      if let index = items?.firstIndex(where: { $0.id == item.id }) { items?[index].state = .waiting }
+      retries += 1
     }
   }
 
@@ -113,6 +123,8 @@ struct DownloadRow: View {
           .foregroundStyle(.secondary)
           .frame(minWidth: HitTarget.minimum, minHeight: HitTarget.minimum)
           .buttonStyle(.borderless)
+      case .failed where !item.canRetry:
+        EmptyView()
       case .failed:
         Button("Retry Download", systemImage: "arrow.clockwise.circle.fill", action: onRetry)
           .labelStyle(.iconOnly)

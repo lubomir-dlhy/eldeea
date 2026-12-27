@@ -250,7 +250,7 @@ public nonisolated final class LiveLibrarySource: LibrarySource {
       id: record.id, fileName: shownFileName(name: record.fileName), mimeType: record.mimeType, expectedBytes: record.expectedBytes,
       receivedBytes: record.receivedBytes, state: state, failure: record.state == .cancelled ? String(localized: "Cancelled") : record.failure,
       startedAt: Date(unixMilliseconds: record.startedMs), finishedAt: record.finishedMs.map(Date.init(unixMilliseconds:)),
-      fileURL: file.flatMap { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) ? $0 : nil })
+      fileURL: file.flatMap { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) ? $0 : nil }, canRetry: !record.sourceUrl.isEmpty)
   }
 
   public func downloads() async throws -> [DownloadItem] {
@@ -267,6 +267,7 @@ public nonisolated final class LiveLibrarySource: LibrarySource {
     let client = try await client()
     do {
       _ = try await client.downloads.remove(ids: ids)
+      actions.forgetDownloads(ids)
     } catch {
       throw failed(error)
     }
@@ -282,7 +283,7 @@ public nonisolated final class LiveLibrarySource: LibrarySource {
     guard let record = records.first(where: { $0.id == id }), let url = URL(string: record.sourceUrl),
       url.scheme == "https" || url.scheme == "http"
     else { throw LibraryProblem.unavailable }
-    actions.retryDownload(url)
+    actions.retryDownload(id, url)
   }
 
   public func spaces() async -> SpacesState {
@@ -296,21 +297,24 @@ public nonisolated final class LiveLibrarySource: LibrarySource {
 
 public struct LibraryActions: Sendable {
   public var cancelDownload: @MainActor @Sendable (String) -> Void
-  public var retryDownload: @MainActor @Sendable (URL) -> Void
+  public var retryDownload: @MainActor @Sendable (String, URL) -> Void
+  public var forgetDownloads: @MainActor @Sendable ([String]) -> Void
   public var bookmarks: @MainActor @Sendable () -> [ViewBookmark]?
   public var spaces: @MainActor @Sendable () -> SpacesState
 
   public init(
     cancelDownload: @escaping @MainActor @Sendable (String) -> Void,
-    retryDownload: @escaping @MainActor @Sendable (URL) -> Void,
+    retryDownload: @escaping @MainActor @Sendable (String, URL) -> Void,
+    forgetDownloads: @escaping @MainActor @Sendable ([String]) -> Void = { _ in },
     bookmarks: @escaping @MainActor @Sendable () -> [ViewBookmark]? = { nil },
     spaces: @escaping @MainActor @Sendable () -> SpacesState
   ) {
     self.cancelDownload = cancelDownload
     self.retryDownload = retryDownload
+    self.forgetDownloads = forgetDownloads
     self.bookmarks = bookmarks
     self.spaces = spaces
   }
 
-  public static let none = LibraryActions(cancelDownload: { _ in }, retryDownload: { _ in }, spaces: { SpacesState(sync: .off) })
+  public static let none = LibraryActions(cancelDownload: { _ in }, retryDownload: { _, _ in }, spaces: { SpacesState(sync: .off) })
 }

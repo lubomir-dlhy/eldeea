@@ -27,7 +27,7 @@ final class DownloadContinuation {
     guard !attempted.contains(item.id) else { return isContinued(item.id) }
     attempted.insert(item.id)
     latest[item.id] = item
-    let identifier = Self.identifier(for: item.id)
+    let identifier = Self.identifier(for: UUID())
     let id = item.id
     let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { [weak self] task in
       MainActor.assumeIsolated { self?.started(task, for: id) }
@@ -62,6 +62,7 @@ final class DownloadContinuation {
 
   func finish(_ item: DownloadCenter.Item) {
     latest[item.id] = nil
+    attempted.remove(item.id)
     guard let hold = holds.removeValue(forKey: item.id) else { return }
     switch hold {
     case .running(let task):
@@ -122,12 +123,6 @@ final class DownloadContinuation {
 
   static func subtitle(_ item: DownloadCenter.Item) -> String {
     item.isPrivate ? "" : item.site ?? ""
-  }
-}
-
-extension DownloadCenter.Item.Phase {
-  var isFailure: Bool {
-    if case .failed = self { true } else { false }
   }
 }
 #endif
