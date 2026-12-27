@@ -37,6 +37,7 @@ pub enum VaultError {
 }
 
 const FEWEST_READ_TOGETHER: usize = 4;
+const LARGEST_READ_TOGETHER: u64 = 512 * 1024;
 
 struct ReadAhead {
     bytes: u64,
@@ -93,8 +94,8 @@ impl Vault<'_> {
         }
     }
 
-    fn read_file(&self, path: &str, scope_tag: &str, id: &str) -> ReadAhead {
-        match self.folder.read(path, self.limits.max_file_bytes) {
+    fn read_file(&self, path: &str, scope_tag: &str, id: &str, most: u64) -> ReadAhead {
+        match self.folder.read(path, most) {
             Ok(sealed) => ReadAhead {
                 bytes: sealed.len() as u64,
                 plain: Ok(self
@@ -117,6 +118,7 @@ impl Vault<'_> {
         entries: &[FolderEntry],
         known: &HashSet<&str>,
     ) -> HashMap<String, ReadAhead> {
+        let largest = self.limits.max_file_bytes.min(LARGEST_READ_TOGETHER);
         let mut room = self.limits.max_read_bytes;
         let mut wanted: Vec<(&str, String)> = Vec::new();
         for entry in entries.iter().filter(|e| !e.directory && e.downloaded) {
@@ -125,7 +127,9 @@ impl Vault<'_> {
                 && entry.size <= room.min(self.limits.max_file_bytes)
             {
                 room -= entry.size;
-                wanted.push((&entry.name, id));
+                if entry.size <= largest {
+                    wanted.push((&entry.name, id));
+                }
             }
         }
         let done = Mutex::new(HashMap::new());
@@ -142,10 +146,13 @@ impl Vault<'_> {
                 && !self.cancel.is_cancelled()
                 && let Some((name, id)) = wanted.get(next.fetch_add(1, Ordering::Relaxed))
             {
-                let read = self.read_file(&format!("{directory}/{name}"), scope_tag, id);
+                let path = format!("{directory}/{name}");
+                let read = self.read_file(&path, scope_tag, id, largest);
                 bytes.fetch_add(read.bytes, Ordering::Relaxed);
-                if matches!(read.plain, Err(FolderError::TimedOut)) {
-                    stopped.store(true, Ordering::Relaxed);
+                match read.plain {
+                    Err(FolderError::TooLarge) => continue,
+                    Err(FolderError::TimedOut) => stopped.store(true, Ordering::Relaxed),
+                    _ => {}
                 }
                 done.lock().insert(id.clone(), read);
             }
@@ -217,7 +224,7 @@ impl Vault<'_> {
                         None if self.cancel.is_cancelled() => {
                             return Ok(out.cut_off(ahead));
                         }
-                        None => self.read_file(&path, &scope_tag, &id),
+                        None => self.read_file(&path, &scope_tag, &id, self.limits.max_file_bytes),
                     };
                     budget = budget.saturating_sub(read.bytes);
                     match read.plain {

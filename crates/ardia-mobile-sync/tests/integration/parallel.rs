@@ -42,6 +42,8 @@ struct Folder {
     bytes: AtomicU64,
     reading: AtomicUsize,
     most_reading: AtomicUsize,
+    held: AtomicU64,
+    most_held: AtomicU64,
     cancels: Option<(u64, CancelToken)>,
     together: Option<usize>,
     arrived: Mutex<usize>,
@@ -80,6 +82,11 @@ impl SyncFolder for Folder {
     fn read(&self, path: &str, max_bytes: u64) -> Result<Vec<u8>, FolderError> {
         let reading = self.reading.fetch_add(1, Ordering::SeqCst) + 1;
         self.most_reading.fetch_max(reading, Ordering::SeqCst);
+        let content = self.contents[path.rsplit('/').next().unwrap()].clone();
+        let size = content.as_ref().map_or(0, |bytes| bytes.len() as u64);
+        let taken = size.min(max_bytes + 1);
+        let held = self.held.fetch_add(taken, Ordering::SeqCst) + taken;
+        self.most_held.fetch_max(held, Ordering::SeqCst);
         if let Some(count) = self.together {
             self.wait_for_the_others(count);
         }
@@ -89,7 +96,6 @@ impl SyncFolder for Folder {
         {
             token.cancel();
         }
-        let content = self.contents[path.rsplit('/').next().unwrap()].clone();
         let content = content.and_then(|bytes| {
             self.bytes.fetch_add(bytes.len() as u64, Ordering::SeqCst);
             if bytes.len() as u64 > max_bytes {
@@ -98,6 +104,7 @@ impl SyncFolder for Folder {
                 Ok(bytes)
             }
         });
+        self.held.fetch_sub(taken, Ordering::SeqCst);
         self.reading.fetch_sub(1, Ordering::SeqCst);
         content
     }
@@ -296,4 +303,44 @@ fn files_larger_than_the_folder_says_stay_within_the_read_limit() {
     let ((alone_listing, alone), (listing, together)) = (read(1), read(8));
     assert_eq!(listing, alone_listing);
     assert!(together <= alone + 8 * 10_100, "{together} bytes");
+}
+
+#[test]
+fn large_files_are_never_in_memory_together() {
+    for (says_its_size, reads) in [(true, 8), (false, 16)] {
+        let mut world = World::new(Limits::default());
+        let mut rng = Rng(2);
+        for _ in 0..8 {
+            let id = rng.id();
+            let bytes = world.sealed(&id, 600 * 1024);
+            let size = if says_its_size { bytes.len() as u64 } else { 1 };
+            world.folder.add(format!("{id}.nns"), size, Ok(bytes));
+        }
+        let one_by_one = format!("{:?}", world.outcome(1));
+        world.folder.reads.store(0, Ordering::SeqCst);
+        world.folder.most_held.store(0, Ordering::SeqCst);
+        world.folder.together = (!says_its_size).then_some(8);
+        let same = format!("{:?}", world.outcome(8)) == one_by_one;
+        assert!(same);
+        assert_eq!(world.folder.reads.load(Ordering::SeqCst), reads);
+        let most_held = world.folder.most_held.load(Ordering::SeqCst);
+        let most = if says_its_size {
+            700 * 1024
+        } else {
+            8 * (512 * 1024 + 1)
+        };
+        assert!(most_held <= most, "{most_held} bytes");
+    }
+}
+
+#[test]
+fn a_folder_that_times_out_is_not_asked_for_the_rest() {
+    let mut world = World::new(Limits::default());
+    let mut rng = Rng(3);
+    for _ in 0..100 {
+        let name = format!("{}.nns", rng.id());
+        world.folder.add(name, 100, Err(FolderError::TimedOut));
+    }
+    assert!(world.read(8, &CancelToken::new()).timed_out);
+    assert!(world.folder.reads.load(Ordering::SeqCst) <= 8);
 }
