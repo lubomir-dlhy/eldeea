@@ -1,15 +1,14 @@
-use super::{FreshMarker, IdSource, JournalEntry, NowSource, SyncJournal};
-use crate::companion::Companion;
+use super::{FreshMarker, IdSource, NowSource, SyncJournal};
 use crate::error::SyncError;
 use crate::folder::FolderError;
 use crate::host::{ChainStatus, Host};
 use crate::keys::{LOCAL_SCOPE_TAG, SyncKeys};
 use crate::store::{LocalFile, LocalStore};
-use crate::vault::{Vault, VaultError, VaultListing};
+use crate::vault::{Limits, Vault, VaultError, VaultListing};
 use ardia_sync_merge::scope::as_float;
 use ardia_sync_merge::{Listing, RecoveryRead, TransportError};
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, HashSet};
 use zeroize::Zeroizing;
 
 pub(super) enum SealedRead {
@@ -47,17 +46,21 @@ pub(super) fn read_fresh(store: &dyn LocalStore) -> Option<FreshMarker> {
         .and_then(|b| serde_json::from_slice(&b).ok())
 }
 
+pub(super) type HeldFiles = BTreeMap<String, BTreeMap<String, String>>;
+
+fn bytes_of(files: &BTreeMap<String, String>) -> u64 {
+    files.values().map(|payload| payload.len() as u64).sum()
+}
+
 pub(super) struct EngineHost<'a> {
     pub(super) vault: Vault<'a>,
     pub(super) store: &'a dyn LocalStore,
     pub(super) keys: &'a SyncKeys,
     pub(super) device: &'a str,
     pub(super) journal: &'a RefCell<SyncJournal>,
-    pub(super) unmerged_on_disk: &'a Cell<bool>,
+    pub(super) held: &'a RefCell<HeldFiles>,
     pub(super) chain_seen: &'a Cell<bool>,
     pub(super) timed_out: Cell<bool>,
-    pub(super) read_more: Cell<bool>,
-    pub(super) merged: RefCell<BTreeSet<String>>,
     pub(super) file_ids: &'a IdSource,
     pub(super) now: &'a NowSource,
 }
@@ -70,67 +73,38 @@ impl EngineHost<'_> {
         ))
     }
 
-    fn resume(&self, scope: &str, known: &[String]) -> Result<VaultListing, FolderError> {
-        let mut journal = self.journal.borrow_mut();
-        let mut held = journal.unmerged.remove(scope).unwrap_or_default();
-        let mut read = self.vault.resume(scope, known, &mut held);
-        if let Ok(listing) = &mut read
-            && listing.timed_out
-        {
-            let before = held.len();
-            held.extend(std::mem::take(&mut listing.listing.files));
-            if held.len() > before {
-                self.read_more.set(true);
-            }
+    fn hold(&self, scope: &str, files: impl IntoIterator<Item = (String, String)>) {
+        let mut held = self.held.borrow_mut();
+        held.entry(scope.to_owned()).or_default().extend(files);
+        if held.values().map(bytes_of).sum::<u64>() > self.vault.limits.max_read_bytes {
+            held.retain(|other, _| other == scope);
         }
-        if !held.is_empty() {
-            journal.unmerged.insert(scope.to_owned(), held);
+    }
+
+    fn read_the_rest(&self, scope: &str, known: &[String]) -> Result<VaultListing, FolderError> {
+        let mut held = self.held.borrow_mut().remove(scope).unwrap_or_default();
+        let limits = self.vault.limits;
+        let vault = Vault {
+            limits: Limits {
+                max_read_bytes: limits.max_read_bytes.saturating_sub(bytes_of(&held)),
+                ..limits
+            },
+            ..self.vault
+        };
+        let skipped: Vec<String> = known.iter().chain(held.keys()).cloned().collect();
+        let mut read = vault.read(scope, &skipped);
+        if let Ok(VaultListing { listing, timed_out }) = &mut read {
+            if !*timed_out {
+                let present: HashSet<&String> = listing.present.iter().collect();
+                held.retain(|id, _| present.contains(id));
+            }
+            held.extend(std::mem::take(&mut listing.files));
+        }
+        match &mut read {
+            Ok(done) if !done.timed_out => done.listing.files = held.into_iter().collect(),
+            _ => self.hold(scope, held),
         }
         read
-    }
-
-    pub(super) fn keep_progress(&self, companion: &mut Companion) {
-        if self.vault.cancel.is_requested() || !(self.timed_out.get() || self.read_more.get()) {
-            return;
-        }
-        companion.save(false, self);
-        if self.read_more.get() {
-            self.store_journal();
-        }
-    }
-
-    pub(super) fn forget_unmerged(&self) {
-        if self.unmerged_on_disk.get() || !self.journal.borrow().unmerged.is_empty() {
-            self.journal.borrow_mut().unmerged.clear();
-            self.store_journal();
-        }
-    }
-
-    fn store_journal(&self) {
-        if self.write_journal(&self.journal.borrow()).is_ok() {
-            self.read_more.set(false);
-        }
-    }
-
-    fn write_journal(&self, journal: &SyncJournal) -> Result<(), SyncError> {
-        if *journal == SyncJournal::default() {
-            self.store.remove(LocalFile::Journal)?;
-        } else {
-            let json = serde_json::to_vec(journal).map_err(|e| SyncError::Sync(e.to_string()))?;
-            write_sealed(self.store, self.keys, LocalFile::Journal, &json)?;
-        }
-        self.unmerged_on_disk.set(!journal.unmerged.is_empty());
-        Ok(())
-    }
-
-    fn write_without_unmerged(&self, entries: &[JournalEntry]) -> Result<(), SyncError> {
-        if self.journal.borrow().entries.is_empty() {
-            self.store.remove(LocalFile::Journal).ok();
-        }
-        self.write_journal(&SyncJournal {
-            entries: entries.to_vec(),
-            ..SyncJournal::default()
-        })
     }
 }
 
@@ -152,12 +126,9 @@ impl Host for EngineHost<'_> {
     }
 
     fn read(&self, scope: &str, known: &[String]) -> Result<Listing, TransportError> {
-        match self.resume(scope, known) {
+        match self.read_the_rest(scope, known) {
             Ok(listing) if listing.timed_out => self.timed_out(),
-            Ok(listing) => {
-                self.merged.borrow_mut().insert(scope.to_owned());
-                Ok(listing.listing)
-            }
+            Ok(listing) => Ok(listing.listing),
             Err(FolderError::TimedOut) => self.timed_out(),
             Err(e) => Err(TransportError::Unreadable(e.to_string())),
         }
@@ -195,7 +166,11 @@ impl Host for EngineHost<'_> {
         scope: &str,
         known: &[String],
     ) -> Result<RecoveryRead, TransportError> {
-        let read = self.resume(scope, known);
+        let mut read = self.read_the_rest(scope, known);
+        if let Ok(VaultListing { listing, .. }) = &mut read {
+            self.hold(scope, listing.files.iter().cloned());
+            listing.files.retain(|(id, _)| !known.contains(id));
+        }
         if self.vault.cancel.is_cancelled() {
             return Err(TransportError::Cancelled);
         }
@@ -216,43 +191,30 @@ impl Host for EngineHost<'_> {
     fn persist_journal(&self, scope: &str, batches: &[String]) -> Result<(), TransportError> {
         let mut next = self.journal.borrow().clone();
         next.add(scope, batches)?;
-        self.write_journal(&next)
-            .or_else(|_| self.write_without_unmerged(&next.entries))
+        let json = serde_json::to_vec(&next)
+            .map_err(|_| TransportError::Failed("couldn't save the sync journal".into()))?;
+        write_sealed(self.store, self.keys, LocalFile::Journal, &json)
             .map_err(|_| TransportError::Failed("couldn't save the sync journal".into()))?;
         *self.journal.borrow_mut() = next;
         Ok(())
     }
 
     fn save_state(&self, json: &str, seqs: &BTreeMap<String, u64>) -> bool {
-        let write =
-            || write_sealed(self.store, self.keys, LocalFile::State, json.as_bytes()).is_ok();
-        let mut saved = write();
-        let make_room = !saved && self.unmerged_on_disk.get();
-        if make_room {
-            let entries = self.journal.borrow().entries.clone();
-            self.write_without_unmerged(&entries).ok();
-            saved = write();
-        }
-        if !saved {
-            if make_room {
-                self.store_journal();
-            }
+        if write_sealed(self.store, self.keys, LocalFile::State, json.as_bytes()).is_err() {
             return false;
         }
         if read_fresh(self.store).is_some_and(|f| f.device == self.device) {
             self.store.remove(LocalFile::Fresh).ok();
         }
-        let size = |journal: &SyncJournal| (journal.entries.len(), journal.unmerged.len());
-        let before = size(&self.journal.borrow());
-        {
-            let mut journal = self.journal.borrow_mut();
-            journal.prune(seqs);
-            let merged = self.merged.borrow();
-            journal.unmerged.retain(|scope, _| !merged.contains(scope));
-        }
-        let stale = self.unmerged_on_disk.get() && self.journal.borrow().unmerged.is_empty();
-        if make_room || stale || size(&self.journal.borrow()) != before {
-            self.store_journal();
+        let mut next = self.journal.borrow().clone();
+        next.prune(seqs);
+        if next != *self.journal.borrow() {
+            if next.entries.is_empty() {
+                self.store.remove(LocalFile::Journal).ok();
+            } else if let Ok(bytes) = serde_json::to_vec(&next) {
+                write_sealed(self.store, self.keys, LocalFile::Journal, &bytes).ok();
+            }
+            *self.journal.borrow_mut() = next;
         }
         true
     }

@@ -7,12 +7,11 @@
 )]
 
 use crate::common::{START, difference};
-use ardia_mobile_sync::engine::SyncJournal;
 use ardia_mobile_sync::keys::{LOCAL_SCOPE_TAG, SyncKeys};
 use ardia_mobile_sync::{
-    CancelToken, ChainStatus, CycleOutcome, EngineOptions, FolderEntry, FolderError, LocalBrowsing,
-    LocalFile, LocalStore, LocalTabRecord, LocalVisitRecord, MemoryFolder, MemoryStore, StoreError,
-    SyncEngine, SyncFolder,
+    CancelToken, ChainStatus, CycleOutcome, EngineOptions, FolderEntry, FolderError, Limits,
+    LocalBrowsing, LocalFile, LocalStore, LocalTabRecord, LocalVisitRecord, MemoryFolder,
+    MemoryStore, SyncEngine, SyncError, SyncFolder,
 };
 use ardia_sync_merge::scope::{log_payload, snapshot_payload};
 use ardia_sync_merge::{IndexMap, LogFile, Op, SnapshotFile, SyncRecord, canonical, format_hlc};
@@ -95,54 +94,6 @@ impl SyncFolder for Slow {
     }
     fn remove(&self, _: &str) -> Result<(), FolderError> {
         panic!("the phone never removes a file")
-    }
-}
-
-struct Disk {
-    inner: MemoryStore,
-    room: AtomicU64,
-    longest_journal: AtomicU64,
-}
-
-impl Disk {
-    fn new() -> Disk {
-        Disk {
-            inner: MemoryStore::new(),
-            room: AtomicU64::new(u64::MAX),
-            longest_journal: AtomicU64::new(u64::MAX),
-        }
-    }
-
-    fn used(&self) -> u64 {
-        let sizes = self.names().into_iter().filter_map(|n| self.raw(&n));
-        sizes.map(|b| b.len() as u64).sum()
-    }
-}
-
-impl std::ops::Deref for Disk {
-    type Target = MemoryStore;
-    fn deref(&self) -> &MemoryStore {
-        &self.inner
-    }
-}
-
-impl LocalStore for Disk {
-    fn read(&self, file: LocalFile) -> Result<Option<Vec<u8>>, StoreError> {
-        self.inner.read(file)
-    }
-    fn write(&self, file: LocalFile, bytes: &[u8]) -> Result<(), StoreError> {
-        let size = bytes.len() as u64;
-        let long = file == LocalFile::Journal && size > self.longest_journal.load(Ordering::SeqCst);
-        if long || size > self.room.load(Ordering::SeqCst).saturating_sub(self.used()) {
-            return Err(StoreError::Io("disk full".into()));
-        }
-        self.inner.write(file, bytes)
-    }
-    fn remove(&self, file: LocalFile) -> Result<(), StoreError> {
-        self.inner.remove(file)
-    }
-    fn set_aside(&self, file: LocalFile, reason: &str) -> Result<(), StoreError> {
-        self.inner.set_aside(file, reason)
     }
 }
 
@@ -290,19 +241,6 @@ impl World {
         Some(serde_json::from_slice(&plain).unwrap())
     }
 
-    fn unmerged(&self, store: &MemoryStore) -> usize {
-        self.unmerged_scopes(store).values().sum()
-    }
-
-    fn unmerged_scopes(&self, store: &MemoryStore) -> BTreeMap<String, usize> {
-        let journal = self.sealed(store, LocalFile::Journal);
-        let journal = journal.map_or_else(SyncJournal::default, |journal| {
-            serde_json::from_value(journal).unwrap()
-        });
-        let held = journal.unmerged.into_iter();
-        held.map(|(scope, files)| (scope, files.len())).collect()
-    }
-
     fn published(&self, phone: &str) -> Vec<String> {
         let mut out = Vec::new();
         for path in self.folder.inner.files() {
@@ -313,7 +251,11 @@ impl World {
             if let Ok(plain) = self.keys.open(&bytes, tag, id) {
                 let text = String::from_utf8(plain.to_vec()).unwrap();
                 if text.contains(&format!("\"device\":\"{phone}\"")) {
-                    out.push(format!("{tag} {text}"));
+                    let mut file: Value = serde_json::from_str(&text).unwrap();
+                    for op in file["ops"].as_array_mut().unwrap() {
+                        op["h"].take();
+                    }
+                    out.push(format!("{tag} {file}"));
                 }
             }
         }
@@ -345,9 +287,10 @@ fn random_op(rng: &mut Rng, wall: i64, phone: &str) -> (String, Value) {
 struct Phone<'a> {
     world: &'a World,
     device: String,
-    store: Arc<Disk>,
+    store: Arc<MemoryStore>,
     engine: Option<SyncEngine>,
     launches: u8,
+    limits: Limits,
     now: Arc<AtomicI64>,
 }
 
@@ -361,7 +304,7 @@ fn device(n: u64) -> String {
 
 impl<'a> Phone<'a> {
     fn new(world: &'a World, device: &str) -> Phone<'a> {
-        let store = Arc::new(Disk::new());
+        let store = Arc::new(MemoryStore::new());
         SyncEngine::prepare_fresh(store.as_ref(), device, &[]).unwrap();
         let mut phone = Phone {
             world,
@@ -369,6 +312,7 @@ impl<'a> Phone<'a> {
             store,
             engine: None,
             launches: 0,
+            limits: Limits::default(),
             now: Arc::new(AtomicI64::new(START)),
         };
         phone.relaunch();
@@ -383,6 +327,7 @@ impl<'a> Phone<'a> {
         let options = EngineOptions {
             now: Arc::new(move || now.load(Ordering::SeqCst)),
             file_ids: Arc::new(move || Ok(ids.lock().id('p'))),
+            limits: self.limits,
             ..EngineOptions::default()
         };
         self.engine = Some(
@@ -403,10 +348,35 @@ impl<'a> Phone<'a> {
     }
 
     fn cycle(&mut self, calls: Option<u64>) -> CycleOutcome {
+        self.try_cycle(calls, &browsing()).unwrap()
+    }
+
+    fn try_cycle(
+        &mut self,
+        calls: Option<u64>,
+        local: &LocalBrowsing,
+    ) -> Result<CycleOutcome, SyncError> {
         self.world.folder.answer_only(calls);
-        let outcome = self.engine().cycle(&browsing(), false, None).unwrap();
-        self.world.folder.answer_only(None);
+        let outcome = self.engine().cycle(local, false, None);
+        *self.world.folder.times_out_at.lock() = None;
         outcome
+    }
+
+    fn queue_a_tab_that_expires(&mut self) -> ChainStatus {
+        let sent = Some(START - 7 * DAY + 1);
+        self.engine()
+            .send(
+                "https://old.example/",
+                "Old",
+                MACS[0],
+                PROFILES[0],
+                "old",
+                sent,
+            )
+            .unwrap();
+        let outcome = self.cycle(Some(4));
+        self.now.fetch_add(60 * DAY, Ordering::SeqCst);
+        outcome.status
     }
 
     fn settle(&mut self) -> Settled {
@@ -418,12 +388,17 @@ impl<'a> Phone<'a> {
             snapshot = last.snapshot.take().or(snapshot);
         }
         assert_eq!(last.status, ChainStatus::Ok);
-        assert_eq!(self.world.unmerged(&self.store), 0);
         let mut state = self
             .world
             .sealed(&self.store, LocalFile::State)
             .expect("a finished cycle is saved");
+        state["clock"].take();
         for scope in state["scopes"].as_object_mut().unwrap().values_mut() {
+            for record in scope["records"].as_object_mut().unwrap().values_mut() {
+                if record["o"][0] == self.device.as_str() {
+                    record["h"].take();
+                }
+            }
             let files = scope["files"].as_object_mut().unwrap();
             files.retain(|_, f| f["d"] != self.device.as_str());
         }
@@ -488,42 +463,24 @@ fn a_sync_cut_off_at_any_call_ends_exactly_where_an_uninterrupted_one_does() {
         let calls = {
             let world = World::random(seed, &name);
             let mut phone = Phone::new(&world, &name);
-            world.folder.answer_only(None);
-            phone.engine().cycle(&browsing(), false, None).unwrap();
+            phone.cycle(None);
             world.folder.calls.load(Ordering::SeqCst)
         };
         assert!(calls > 20);
         for cut in 0..calls {
-            for mode in 0..5 {
-                let world = World::random(seed, &name);
-                let mut phone = Phone::new(&world, &name);
-                match mode {
-                    2 => phone.store.fail_writes(&[LocalFile::State]),
-                    3 => phone.store.fail_writes(&[LocalFile::Journal]),
-                    4 => phone.store.longest_journal.store(4096, Ordering::SeqCst),
-                    _ => {}
-                }
-                world.folder.answer_only(Some(cut));
-                let outcome = phone.engine().cycle(&browsing(), false, None);
-                if let Ok(outcome) = outcome {
-                    assert_eq!(outcome.status, ChainStatus::Unavailable);
-                    assert!(outcome.snapshot.is_none());
-                }
-                phone.store.fail_writes(&[]);
-                if mode > 0 {
-                    phone.relaunch();
-                }
-                let mut settled = phone.settle();
-                if mode > 1 {
-                    settled.published.dedup();
-                }
-                settled.same_as(&expected, &format!("seed {seed} cut {cut} mode {mode}"));
-            }
+            let world = World::random(seed, &name);
+            let mut phone = Phone::new(&world, &name);
+            let outcome = phone.cycle(Some(cut));
+            assert_eq!(outcome.status, ChainStatus::Unavailable);
+            assert!(outcome.snapshot.is_none());
+            let context = format!("seed {seed} cut {cut}");
+            phone.settle().same_as(&expected, &context);
         }
     }
 }
 
-fn many_cuts(journal_refused: bool, check: impl Fn(Settled, Settled, &str)) {
+#[test]
+fn many_cuts_with_files_coming_and_going_still_end_in_the_same_place() {
     for seed in 100..160 {
         let name = device(PHONES.fetch_add(1, Ordering::SeqCst));
         let late = |world: &World| {
@@ -548,62 +505,15 @@ fn many_cuts(journal_refused: bool, check: impl Fn(Settled, Settled, &str)) {
         let mut phone = Phone::new(&world, &name);
         for round in 0..12 {
             let cut = if round < 2 { 6 } else { 4 + rng.below(20) };
-            match rng.below(6) {
-                _ if !journal_refused => {}
-                0 => phone.store.fail_writes(&[LocalFile::Journal]),
-                1 => phone.store.longest_journal.store(4096, Ordering::SeqCst),
-                _ => {}
-            }
-            world.folder.answer_only(Some(cut));
-            let outcome = phone.engine().cycle(&browsing(), false, None);
-            phone.store.fail_writes(&[]);
-            phone
-                .store
-                .longest_journal
-                .store(u64::MAX, Ordering::SeqCst);
-            if outcome.is_ok_and(|o| o.status == ChainStatus::Ok) {
+            if phone.cycle(Some(cut)).status == ChainStatus::Ok {
                 break;
-            }
-            if rng.below(2) == 0 {
-                phone.relaunch();
             }
             if round == 1 {
                 late(&world);
             }
         }
-        check(phone.settle(), expected, &format!("seed {seed}"));
+        phone.settle().same_as(&expected, &format!("seed {seed}"));
     }
-}
-
-#[test]
-fn many_cuts_with_files_coming_and_going_still_end_in_the_same_place() {
-    many_cuts(false, |settled, expected, seed| {
-        settled.same_as(&expected, seed);
-    });
-}
-
-#[test]
-fn many_cuts_with_a_refused_journal_still_end_with_the_same_data() {
-    let data = |settled: Settled| {
-        let scopes = settled.state["scopes"].as_object().unwrap();
-        let values: BTreeMap<_, _> = scopes
-            .iter()
-            .flat_map(|(scope, s)| {
-                let records = s["records"].as_object().unwrap().iter();
-                records.map(move |(k, r)| (format!("{scope} {k}"), r["v"].to_string()))
-            })
-            .collect();
-        (
-            values,
-            settled.view,
-            settled.received,
-            settled.removed,
-            settled.due,
-        )
-    };
-    many_cuts(true, |settled, expected, seed| {
-        assert_eq!(data(settled), data(expected), "{seed}");
-    });
 }
 
 fn backlog(files: usize) -> World {
@@ -639,109 +549,147 @@ fn backlog(files: usize) -> World {
 }
 
 #[test]
-fn a_slow_backlog_is_read_once_over_many_short_cycles_and_relaunches() {
+fn a_slow_backlog_is_read_once_over_many_short_cycles() {
     let world = backlog(60);
     let mut phone = Phone::new(&world, &device(PHONES.fetch_add(1, Ordering::SeqCst)));
-    let mut cycles = 0;
+    let mut cycles = 1;
     while phone.cycle(Some(12)).status != ChainStatus::Ok {
         cycles += 1;
         assert!(cycles < 20, "every cycle makes progress");
-        if cycles > 1 {
-            assert!(world.unmerged(&phone.store) > 0);
-        }
-        phone
-            .engine()
-            .acknowledge_removals(&[ardia_mobile_sync::HistoryRemoval {
-                profile_sync_id: Some("none".into()),
-                urls: Vec::new(),
-                includes_unassigned: false,
-            }])
-            .unwrap();
-        phone.relaunch();
     }
-    let reads = world.folder.reads.lock().clone();
-    let mut unique = reads.clone();
-    unique.sort();
-    unique.dedup();
-    assert_eq!(
-        (reads.len(), unique.len()),
-        (62, 62),
-        "no file is read twice"
-    );
-    assert_eq!(world.unmerged(&phone.store), 0);
+    assert!(cycles > 5);
+    let mut reads = world.folder.reads.lock().clone();
+    reads.sort();
+    reads.dedup();
+    assert_eq!(reads.len(), 62);
+    assert_eq!(world.folder.reads.lock().len(), 62, "no file is read twice");
 }
 
 #[test]
-fn a_cancelled_sync_writes_nothing_more_but_keeps_what_it_read_while_the_app_runs() {
+fn a_cancelled_sync_writes_nothing_more_but_keeps_what_it_read() {
     let world = backlog(30);
     let mut phone = Phone::new(&world, &device(PHONES.fetch_add(1, Ordering::SeqCst)));
     assert_eq!(phone.cycle(Some(3)).status, ChainStatus::Unavailable);
-    let before = |phone: &Phone| phone.store.raw(LocalFile::State.name());
-    let state = before(&phone);
+    let stored = |phone: &Phone| phone.store.raw(LocalFile::State.name());
+    let before = stored(&phone);
     let token = phone.engine().cancel_token();
     *world.folder.cancels.lock() = Some((20, token));
     assert_eq!(phone.cycle(None).status, ChainStatus::Unavailable);
     *world.folder.cancels.lock() = None;
-    assert_eq!(before(&phone), state);
-    assert_eq!(world.unmerged(&phone.store), 0);
+    assert_eq!(stored(&phone), before);
     assert_eq!(phone.cycle(None).status, ChainStatus::Ok);
     assert_eq!(world.folder.reads.lock().len(), 32, "no file is read twice");
 }
 
 #[test]
-fn stopping_on_a_slow_folder_keeps_no_read_files_and_forgetting_removes_them() {
-    let world = backlog(30);
+fn files_already_read_count_against_the_read_limit() {
+    let world = World::empty();
+    for n in 0..20 {
+        let op = Op {
+            k: format!("zz:{n}"),
+            h: format_hlc(START - DAY, n, MACS[0]),
+            v: json!("x".repeat(8000)),
+        };
+        world.log("app", &Rng(n).id('m'), MACS[0], n + 1, vec![op]);
+    }
     let mut phone = Phone::new(&world, &device(PHONES.fetch_add(1, Ordering::SeqCst)));
-    phone.cycle(Some(20));
-    let held = world.unmerged(&phone.store);
-    assert!(held > 0);
-    world.folder.answer_only(Some(15));
-    assert!(!phone.engine().stop(&browsing(), None).unwrap());
-    assert_eq!(world.unmerged(&phone.store), held);
-    world.folder.answer_only(None);
+    phone.limits.max_read_bytes = 100_000;
+    phone.engine = None;
     phone.relaunch();
-    phone.engine().forget();
-    assert_eq!(phone.store.names(), Vec::<String>::new());
+    assert_eq!(phone.cycle(Some(10)).status, ChainStatus::Unavailable);
+    let held = world.folder.reads.lock().len();
+    assert!((5..10).contains(&held));
+    let outcome = phone.cycle(None);
+    assert_eq!(outcome.status, ChainStatus::Ok);
+    let read = world.folder.reads.lock().len();
+    assert!(read > held && read <= 12, "{read} files in one merge");
+    assert_eq!(outcome.pending as usize, 20 - read);
+    while phone.cycle(None).pending > 0 {}
+    assert_eq!(world.folder.reads.lock().len(), 20);
+}
+
+#[test]
+fn files_waiting_in_memory_never_outgrow_the_read_limit() {
+    for (limit, read_again) in [(100_000, true), (1_000_000, false)] {
+        let world = backlog(1);
+        let work = Op {
+            k: format!("prof:{}", PROFILES[1]),
+            h: format_hlc(START - DAY, 9, MACS[0]),
+            v: json!({ "n": "Work" }),
+        };
+        world.log("app", &Rng(9).id('w'), MACS[0], 9, vec![work]);
+        let mut phone = Phone::new(&world, &device(PHONES.fetch_add(1, Ordering::SeqCst)));
+        phone.limits.max_read_bytes = limit;
+        phone.engine = None;
+        phone.relaunch();
+        assert_eq!(phone.cycle(None).status, ChainStatus::Ok);
+        let large = |profile: &str, seqs: std::ops::Range<u64>| {
+            for n in seqs {
+                let op = Op {
+                    k: format!("zz:large{n}"),
+                    h: format_hlc(START - DAY, n, MACS[1]),
+                    v: json!("x".repeat(8000)),
+                };
+                let scope = format!("p:{profile}");
+                world.log(&scope, &Rng(n).id('l'), MACS[1], n, vec![op]);
+            }
+        };
+        large(PROFILES[1], 1..9);
+        assert_eq!(phone.cycle(Some(11)).status, ChainStatus::Unavailable);
+        assert_eq!(phone.queue_a_tab_that_expires(), ChainStatus::Unavailable);
+        large(PROFILES[0], 101..109);
+        world.folder.reads.lock().clear();
+        let outcome = phone.cycle(None);
+        assert_eq!((outcome.status, outcome.pending), (ChainStatus::Ok, 0));
+        let reads = world.folder.reads.lock().len();
+        assert_eq!(reads == 16, read_again, "{reads} reads");
+    }
+}
+
+#[test]
+fn another_folder_starts_without_the_files_of_the_last_one() {
+    let (old, new) = (backlog(30), backlog(12));
+    let name = device(PHONES.fetch_add(1, Ordering::SeqCst));
+    let mut phone = Phone::new(&old, &name);
+    assert_eq!(phone.cycle(Some(20)).status, ChainStatus::Unavailable);
+    let folder = Arc::clone(&new.folder) as Arc<dyn SyncFolder>;
+    phone
+        .engine()
+        .change_folder(folder, "file:///other/")
+        .unwrap();
+    assert_eq!(phone.cycle(None).status, ChainStatus::Ok);
+    assert_eq!(new.folder.reads.lock().len(), 14);
 }
 
 #[test]
 fn an_unsent_tab_that_expired_does_not_keep_a_long_backlog_from_finishing() {
-    let world = backlog(3);
-    let mut phone = Phone::new(&world, &device(PHONES.fetch_add(1, Ordering::SeqCst)));
-    assert_eq!(phone.cycle(None).status, ChainStatus::Ok);
-    phone
-        .engine()
-        .send(
-            "https://old.example/",
-            "Old",
-            MACS[0],
-            PROFILES[0],
-            "old",
-            Some(START - 7 * DAY + 1),
-        )
-        .unwrap();
-    phone.now.store(START, Ordering::SeqCst);
-    assert_eq!(phone.cycle(Some(5)).status, ChainStatus::Unavailable);
-    phone.now.store(START + 60 * DAY, Ordering::SeqCst);
-    for n in 0..60u64 {
-        let op = Op {
-            k: format!("bm:late{n}"),
-            h: format_hlc(START, n, MACS[0]),
-            v: json!({ "k": "u", "p": "other", "t": "B", "u": "https://b.example/" }),
-        };
+    for damaged in [false, true] {
+        let world = backlog(3);
+        let mut phone = Phone::new(&world, &device(PHONES.fetch_add(1, Ordering::SeqCst)));
+        assert_eq!(phone.cycle(None).status, ChainStatus::Ok);
+        assert_eq!(phone.queue_a_tab_that_expires(), ChainStatus::Unavailable);
         let scope = format!("p:{}", PROFILES[0]);
-        world.log(&scope, &Rng(n).id('z'), MACS[0], 100 + n, vec![op]);
-    }
-    phone.relaunch();
-    let mut cycles = 0;
-    loop {
-        cycles += 1;
-        assert!(cycles < 25, "the backlog finishes");
-        world.folder.answer_only(Some(16));
-        let outcome = phone.engine().cycle(&browsing(), false, None);
-        if outcome.is_ok_and(|o| o.status == ChainStatus::Ok) {
-            break;
+        for n in 0..60u64 {
+            let op = Op {
+                k: format!("bm:late{n}"),
+                h: format_hlc(START, n, MACS[0]),
+                v: json!({ "k": "u", "p": "other", "t": "B", "u": "https://b.example/" }),
+            };
+            world.log(&scope, &Rng(n).id('z'), MACS[0], 100 + n, vec![op]);
         }
+        if damaged {
+            let path = world.path(&scope, &Rng(99).id('a'));
+            world.folder.inner.put(&path, b"damaged", START, true);
+        }
+        phone.relaunch();
+        let mut cycles = 1;
+        while phone.cycle(Some(16)).status != ChainStatus::Ok {
+            cycles += 1;
+            assert!(cycles < 25, "the backlog finishes");
+        }
+        let late = |path: &&String| path.rsplit('/').next().unwrap().starts_with('z');
+        let reads = world.folder.reads.lock();
+        assert_eq!(reads.iter().filter(late).count(), 60);
     }
 }
 
@@ -753,196 +701,57 @@ fn renamed() -> LocalBrowsing {
 }
 
 #[test]
-fn a_phone_with_no_room_for_the_read_files_still_syncs() {
-    for relaunch in [false, true] {
-        for fits_at_first in [false, true] {
-            let world = backlog(60);
-            let mut phone = Phone::new(&world, &device(PHONES.fetch_add(1, Ordering::SeqCst)));
-            let limit = |phone: &Phone| phone.store.longest_journal.store(4096, Ordering::SeqCst);
-            if !fits_at_first {
-                limit(&phone);
-            }
-            assert_eq!(phone.cycle(Some(50)).status, ChainStatus::Unavailable);
-            assert_eq!(world.unmerged(&phone.store) > 0, fits_at_first);
-            limit(&phone);
-            if relaunch {
-                phone.relaunch();
-            }
-            let outcome = phone.engine().cycle(&renamed(), false, None).unwrap();
-            assert_eq!(outcome.status, ChainStatus::Ok);
-            assert_eq!(world.unmerged(&phone.store), 0);
-            let reads = world.folder.reads.lock().len();
-            assert_eq!(reads == 62, fits_at_first || !relaunch, "{reads} reads");
-        }
-    }
-}
-
-#[test]
-fn read_files_give_way_when_the_phone_needs_their_room() {
-    let size = |phone: &Phone, file: LocalFile| phone.store.raw(file.name()).unwrap().len() as u64;
-    let state = {
-        let world = backlog(60);
-        let mut phone = Phone::new(&world, &device(PHONES.fetch_add(1, Ordering::SeqCst)));
-        phone.cycle(None);
-        size(&phone, LocalFile::State)
-    };
-    let nothing_to_send = LocalBrowsing {
-        device_name: "iPhone".into(),
-        ..LocalBrowsing::default()
-    };
-    for relaunch in [false, true] {
-        for local in [&renamed(), &nothing_to_send] {
-            let world = backlog(60);
-            let mut phone = Phone::new(&world, &device(PHONES.fetch_add(1, Ordering::SeqCst)));
-            phone.cycle(Some(60));
-            assert!(world.unmerged(&phone.store) > 40);
-            let room = phone.store.used() + state - size(&phone, LocalFile::Journal) / 2;
-            phone.store.room.store(room, Ordering::SeqCst);
-            if relaunch {
-                phone.relaunch();
-            }
-            let outcome = phone.engine().cycle(local, false, None).unwrap();
-            assert_eq!(outcome.status, ChainStatus::Ok);
-            assert_eq!(world.unmerged(&phone.store), 0);
-            let saved = world.sealed(&phone.store, LocalFile::State).unwrap();
-            assert!(saved["scopes"].to_string().contains("site59"));
-            assert_eq!(world.folder.reads.lock().len(), 62, "no file is read twice");
-        }
-    }
-}
-
-#[test]
 fn a_store_that_refuses_everything_for_a_while_costs_no_second_read() {
     let world = backlog(60);
     let mut phone = Phone::new(&world, &device(PHONES.fetch_add(1, Ordering::SeqCst)));
-    phone.cycle(Some(30));
+    assert_eq!(phone.cycle(Some(30)).status, ChainStatus::Unavailable);
+    phone.now.fetch_add(1000, Ordering::SeqCst);
     phone
         .store
         .fail_writes(&[LocalFile::State, LocalFile::Journal, LocalFile::Snapshot]);
     for _ in 0..3 {
-        world.folder.answer_only(Some(20));
-        let outcome = phone.engine().cycle(&renamed(), false, None);
-        assert!(outcome.is_err());
+        assert!(phone.try_cycle(Some(20), &renamed()).is_err());
     }
     phone.store.fail_writes(&[]);
-    world.folder.answer_only(Some(20));
-    let outcome = phone.engine().cycle(&renamed(), false, None).unwrap();
-    assert_eq!(outcome.status, ChainStatus::Unavailable);
-    assert!(world.unmerged(&phone.store) > 19);
-    phone.relaunch();
-    assert_eq!(phone.cycle(None).status, ChainStatus::Ok);
+    let outcome = phone.try_cycle(None, &renamed()).unwrap();
+    assert_eq!(outcome.status, ChainStatus::Ok);
     assert_eq!(world.folder.reads.lock().len(), 62, "no file is read twice");
 }
 
 #[test]
-fn read_files_that_left_the_folder_are_dropped() {
-    let world = backlog(5);
-    let mut phone = Phone::new(&world, &device(PHONES.fetch_add(1, Ordering::SeqCst)));
-    let scope = format!("p:{}", PROFILES[0]);
-    for round in 0..20u64 {
-        let ids = (0..40).map(|n| Rng(round * 100 + n).id('a'));
-        for (n, id) in ids.enumerate() {
-            let seq = round * 40 + n as u64 + 1;
-            let op = Op {
-                k: format!("bm:r{seq}"),
-                h: format_hlc(START - DAY, seq, MACS[1]),
-                v: json!({ "k": "u" }),
-            };
-            world.log(&scope, &id, MACS[1], seq, vec![op]);
-        }
-        assert_eq!(phone.cycle(Some(18)).status, ChainStatus::Unavailable);
-        assert!((1..=45).contains(&world.unmerged(&phone.store)));
-        for n in 0..40 {
-            let path = world.path(&scope, &Rng(round * 100 + n).id('a'));
-            world.folder.inner.remove(&path).unwrap();
-        }
-    }
-}
-
-#[test]
-fn a_scope_leaves_the_journal_once_its_merge_is_saved_and_not_before() {
-    for state_fails in [false, true] {
-        let world = backlog(30);
-        let mut phone = Phone::new(&world, &device(PHONES.fetch_add(1, Ordering::SeqCst)));
-        phone.cycle(Some(6));
-        let scopes = |phone: &Phone| world.unmerged_scopes(&phone.store);
-        assert!(scopes(&phone).keys().eq(["app"]));
-        if state_fails {
-            phone.store.fail_writes(&[LocalFile::State]);
-        }
-        assert_eq!(phone.cycle(Some(20)).status, ChainStatus::Unavailable);
-        assert_eq!(scopes(&phone).contains_key("app"), state_fails);
-        assert!(scopes(&phone).contains_key(&format!("p:{}", PROFILES[0])));
-        phone.store.fail_writes(&[]);
-        phone.relaunch();
-        assert_eq!(phone.cycle(None).status, ChainStatus::Ok);
-        let reads = world.folder.reads.lock();
-        let theirs = reads
-            .iter()
-            .filter(|p| p.rsplit('/').next().unwrap().starts_with('m'));
-        assert_eq!(theirs.count(), 32 + usize::from(state_fails));
-    }
-}
-
-#[test]
-fn read_files_that_a_mac_compacts_away_free_their_room() {
-    let quiet = LocalBrowsing {
-        device_name: "iPhone".into(),
-        ..LocalBrowsing::default()
-    };
-    let scope = format!("p:{}", PROFILES[0]);
-    let mark = |n: u64| Op {
-        k: format!("bm:n{n}"),
-        h: format_hlc(START - 5000, n, MACS[0]),
-        v: json!({ "k": "u", "p": "other", "t": "x".repeat(300), "u": "https://b.example/", "a": 1, "pos": "a" }),
-    };
-    let run = |cut: bool, room: Option<u64>| {
+fn read_files_that_a_mac_compacts_away_are_not_merged() {
+    let settle = |cut: bool| {
         let world = backlog(60);
-        let mut phone = Phone::new(&world, &device(PHONES.fetch_add(1, Ordering::SeqCst)));
-        phone.engine().cycle(&quiet, false, None).unwrap();
-        for n in 0..60 {
-            let id = Rng(n).id('a');
-            world.log(&scope, &id, MACS[0], 100 + n, vec![mark(n)]);
-        }
+        let mut phone = Phone::new(&world, &device(9_000_000));
         if cut {
-            world.folder.answer_only(Some(45));
-            let outcome = phone.engine().cycle(&quiet, false, None).unwrap();
-            assert_eq!(outcome.status, ChainStatus::Unavailable);
-            assert!(world.unmerged(&phone.store) > 30);
-            world.folder.answer_only(None);
+            assert_eq!(phone.cycle(Some(45)).status, ChainStatus::Unavailable);
         }
-        let mut records = IndexMap::new();
-        for n in 0..60 {
-            let Op { k, h, v } = mark(n);
-            let o = (MACS[0].to_owned(), 100 + n);
-            records.insert(k, SyncRecord { h, v, o });
-            let path = world.path(&scope, &Rng(n).id('a'));
-            world.folder.inner.remove(&path).unwrap();
+        let mut merged = IndexMap::new();
+        let scope = format!("p:{}", PROFILES[0]);
+        let mut rng = Rng(60);
+        let ids: Vec<String> = (0..62).map(|_| rng.id('m')).collect();
+        for (n, id) in ids[2..].iter().enumerate() {
+            let record = SyncRecord {
+                h: format_hlc(START - DAY, n as u64, MACS[0]),
+                v: json!({ "t": "Compacted", "n": 1, "vt": [START - DAY] }),
+                o: (MACS[0].to_owned(), n as u64 + 1),
+            };
+            merged.insert(format!("h:https://site{n}.example/"), record);
+            world.folder.inner.remove(&world.path(&scope, id)).unwrap();
         }
         let file = SnapshotFile {
             v: 1,
             kind: "snapshot".into(),
             device: MACS[0].into(),
             at: START - 1000,
-            vv: BTreeMap::from([(MACS[0].to_owned(), 159)]),
+            vv: BTreeMap::from([(MACS[0].to_owned(), 60)]),
             seen: BTreeMap::new(),
-            records,
+            records: merged,
         };
         world.put(&scope, &Rng(9999).id('m'), &snapshot_payload(&file));
-        if let Some(state) = room {
-            let journal = phone.store.raw(LocalFile::Journal.name()).unwrap().len() as u64;
-            let room = phone.store.used() + state - journal / 2;
-            phone.store.room.store(room, Ordering::SeqCst);
-            phone.relaunch();
-        }
-        let outcome = phone.engine().cycle(&quiet, false, None).unwrap();
-        assert_eq!(outcome.status, ChainStatus::Ok);
-        assert_eq!(world.unmerged(&phone.store), 0);
-        let saved = world.sealed(&phone.store, LocalFile::State).unwrap();
-        assert!(saved["scopes"].to_string().contains("bm:n59"));
-        phone.store.raw(LocalFile::State.name()).unwrap().len() as u64
+        phone.settle()
     };
-    let state = run(false, None);
-    run(true, None);
-    run(true, Some(state));
+    let expected = settle(false);
+    assert!(expected.state.to_string().contains("Compacted"));
+    settle(true).same_as(&expected, "compacted");
 }

@@ -13,8 +13,6 @@ pub struct JournalEntry {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncJournal {
     pub entries: Vec<JournalEntry>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub unmerged: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 #[derive(Deserialize)]
@@ -54,10 +52,16 @@ impl SyncJournal {
             .retain(|e| e.seq > saved.get(&e.scope).copied().unwrap_or(0));
     }
 
-    pub(super) fn only(mut self, device: &str) -> SyncJournal {
-        self.entries
-            .retain(|e| serde_json::from_str::<Origin>(&e.batch).is_ok_and(|o| o.device == device));
-        self
+    pub(super) fn only(self, device: &str) -> SyncJournal {
+        SyncJournal {
+            entries: self
+                .entries
+                .into_iter()
+                .filter(|e| {
+                    serde_json::from_str::<Origin>(&e.batch).is_ok_and(|o| o.device == device)
+                })
+                .collect(),
+        }
     }
 
     pub(super) fn batches(&self) -> IndexMap<String, Value> {

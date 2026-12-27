@@ -7,7 +7,7 @@ use super::view::{View, build_view, default_profile_id, live_profiles, visible};
 use crate::clock;
 use crate::host::{ChainStatus, Host};
 use crate::js;
-use ardia_sync_merge::{IndexMap, IndexSet, Millis, TransportError, js_json};
+use ardia_sync_merge::{IndexMap, IndexSet, Millis, js_json};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -254,10 +254,8 @@ impl Companion {
         let work = take_work(c);
         let outcome = scopes_run(c, &work, input, &mut run);
         put_work(c, &work);
-        if !matches!(outcome, Err(TransportError::Failed(_))) {
-            c.clock = Some(run.clock.last());
-        }
         outcome?;
+        c.clock = Some(run.clock.last());
         forget_old_sends(c, float(now));
         let received = if input.retiring {
             Vec::new()
