@@ -174,6 +174,7 @@ impl std::fmt::Debug for SyncEngine {
             .field("device", &self.device)
             .field("loaded", &self.loaded)
             .field("retired", &self.retired)
+            .field("held_files", &self.held.borrow().values().flatten().count())
             .finish_non_exhaustive()
     }
 }
@@ -457,7 +458,7 @@ impl SyncEngine {
         });
         let (output, now) = match result {
             Ok(out) => {
-                if out.0.status == ChainStatus::Ok {
+                if out.0.status != ChainStatus::Unavailable {
                     self.held.take();
                 }
                 out

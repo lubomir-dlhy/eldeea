@@ -143,6 +143,15 @@ impl World {
         self.put(scope, id, &log_payload(&file));
     }
 
+    fn work_profile(&self, seq: u64, value: Value) {
+        let op = Op {
+            k: format!("prof:{}", PROFILES[1]),
+            h: format_hlc(START - DAY, seq, MACS[0]),
+            v: value,
+        };
+        self.log("app", &Rng(seq).id('w'), MACS[0], seq, vec![op]);
+    }
+
     fn random(seed: u64, phone: &str) -> World {
         let world = World::empty();
         let mut rng = Rng(seed);
@@ -612,12 +621,7 @@ fn files_already_read_count_against_the_read_limit() {
 fn files_waiting_in_memory_never_outgrow_the_read_limit() {
     for (limit, read_again) in [(100_000, true), (1_000_000, false)] {
         let world = backlog(1);
-        let work = Op {
-            k: format!("prof:{}", PROFILES[1]),
-            h: format_hlc(START - DAY, 9, MACS[0]),
-            v: json!({ "n": "Work" }),
-        };
-        world.log("app", &Rng(9).id('w'), MACS[0], 9, vec![work]);
+        world.work_profile(9, json!({ "n": "Work" }));
         let mut phone = Phone::new(&world, &device(PHONES.fetch_add(1, Ordering::SeqCst)));
         phone.limits.max_read_bytes = limit;
         phone.engine = None;
@@ -648,7 +652,7 @@ fn files_waiting_in_memory_never_outgrow_the_read_limit() {
 
 #[test]
 fn another_folder_starts_without_the_files_of_the_last_one() {
-    let (old, new) = (backlog(30), backlog(12));
+    let (old, new) = (backlog(30), backlog(30));
     let name = device(PHONES.fetch_add(1, Ordering::SeqCst));
     let mut phone = Phone::new(&old, &name);
     assert_eq!(phone.cycle(Some(20)).status, ChainStatus::Unavailable);
@@ -658,7 +662,59 @@ fn another_folder_starts_without_the_files_of_the_last_one() {
         .change_folder(folder, "file:///other/")
         .unwrap();
     assert_eq!(phone.cycle(None).status, ChainStatus::Ok);
-    assert_eq!(new.folder.reads.lock().len(), 14);
+    assert_eq!(new.folder.reads.lock().len(), 32);
+}
+
+#[test]
+fn nothing_stays_in_memory_once_it_can_no_longer_be_merged() {
+    let holds = |phone: &mut Phone| {
+        let state = format!("{:?}", phone.engine());
+        assert!(state.contains("held_files: "));
+        !state.contains("held_files: 0")
+    };
+    for end in [
+        "profile removed",
+        "chain missing",
+        "folder changed",
+        "retired",
+    ] {
+        let world = backlog(1);
+        world.work_profile(9, json!({ "n": "Work" }));
+        let mut phone = Phone::new(&world, &device(PHONES.fetch_add(1, Ordering::SeqCst)));
+        assert_eq!(phone.cycle(None).status, ChainStatus::Ok);
+        for n in 1..9 {
+            let op = Op {
+                k: format!("zz:{n}"),
+                h: format_hlc(START - DAY, n, MACS[1]),
+                v: json!(n),
+            };
+            let scope = format!("p:{}", PROFILES[1]);
+            world.log(&scope, &Rng(n).id('l'), MACS[1], n, vec![op]);
+        }
+        assert_eq!(phone.cycle(Some(11)).status, ChainStatus::Unavailable);
+        assert!(holds(&mut phone), "{end}");
+        match end {
+            "profile removed" => {
+                world.work_profile(10, Value::Null);
+                world.folder.reads.lock().clear();
+                assert_eq!(phone.cycle(None).status, ChainStatus::Ok);
+                assert_eq!(world.folder.reads.lock().len(), 1);
+            }
+            "chain missing" => {
+                world.folder.inner.remove(world.keys.chain_tag()).unwrap();
+                assert_eq!(phone.cycle(None).status, ChainStatus::Missing);
+            }
+            "folder changed" => {
+                let folder = Arc::clone(&world.folder) as Arc<dyn SyncFolder>;
+                phone
+                    .engine()
+                    .change_folder(folder, "file:///other/")
+                    .unwrap();
+            }
+            _ => phone.engine().retire(),
+        }
+        assert!(!holds(&mut phone), "{end}");
+    }
 }
 
 #[test]
