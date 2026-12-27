@@ -47,6 +47,9 @@ public final class SyncCoordinator {
   @ObservationIgnored private var lastCycleSucceeded = false
   @ObservationIgnored private var starting: Task<Void, Never>?
   @ObservationIgnored private var foregroundTimer: Task<Void, Never>?
+  @ObservationIgnored private var arrivals = SyncArrivals()
+  @ObservationIgnored private(set) var arrivalRetry: Task<Void, Never>? { didSet { oldValue?.cancel() } }
+  @ObservationIgnored var arrivalSleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
   @ObservationIgnored private var fetchedDue: [String] = []
   @ObservationIgnored private var events: Task<Void, Never>?
   @ObservationIgnored private var retiring: Task<Void, Never>?
@@ -291,6 +294,7 @@ public final class SyncCoordinator {
       )
       self.session = started.client
       self.folder = folder
+      arrivals = SyncArrivals()
       if case .read(let snapshot) = started.cached {
         apply(view: snapshot.view, syncedAtMs: snapshot.syncedAtMs)
       }
@@ -317,9 +321,11 @@ public final class SyncCoordinator {
   public func sceneEnteredBackground() {
     foregroundTimer?.cancel()
     foregroundTimer = nil
+    arrivalRetry = nil
   }
 
   public func cancelCycle() {
+    arrivalRetry = nil
     session?.session.cancel()
     cycleTask?.cancel()
   }
@@ -352,8 +358,22 @@ public final class SyncCoordinator {
     return lastCycleSucceeded
   }
 
+  private func retryWhenFilesArrive(_ cycle: SyncCycle, took: Duration) {
+    guard foregroundTimer != nil, !isStopping, !Task.isCancelled,
+      let delay = arrivals.delay(pending: cycle.pending, changed: cycle.changed, cycleTook: took)
+    else { return }
+    arrivalRetry = Task { [weak self, arrivalSleep] in
+      try? await arrivalSleep(delay)
+      guard let self, !Task.isCancelled else { return }
+      self.arrivals.retried()
+      await self.cycleNow()
+    }
+  }
+
   private func runCycle(deadline: Duration?) async {
     lastCycleSucceeded = false
+    arrivalRetry = nil
+    let started = ContinuousClock.now
     guard let session, let client = runtime.client else { return }
     isCycling = true
     defer { isCycling = false }
@@ -383,6 +403,7 @@ public final class SyncCoordinator {
         await remove(cycle.historyRemoved, session: session, client: client)
         if !notices.isEmpty { onReceivedTabs?(notices) }
       }
+      if cycle.status == .ok { retryWhenFilesArrive(cycle, took: started.duration(to: .now)) }
     } catch {
       switch CoreMapping.error(error) {
       case .sync(.damaged): health = .needsReset
@@ -738,6 +759,7 @@ public final class SyncCoordinator {
     self.pairing = updated
     self.folder = folder
     folderProblem = nil
+    arrivals = SyncArrivals()
     await cycleNow()
     return true
   }
