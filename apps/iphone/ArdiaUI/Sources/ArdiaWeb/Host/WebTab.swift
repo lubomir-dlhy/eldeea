@@ -42,6 +42,8 @@ public final class WebTab: NSObject {
   private var isProvisional = false
   private var lastCommittedURL: URL?
   private var restoring: Task<Void, Never>?
+  private var backgroundURL: URL?
+  private var shownWaiters: [CheckedContinuation<Void, Never>] = []
   private var progressGate = ProgressGate()
   private var progressFlush: Task<Void, Never>?
   private var mediaAnchor: (report: MediaReport, at: Double)?
@@ -92,9 +94,43 @@ public final class WebTab: NSObject {
   public func makeLive() {
     lastShown = .now
     state.isLive = true
+    stopWaitingToBeShown()
     guard let view = ensureWebView(), restoring == nil else { return }
     guard !startPending(in: view) else { return }
     if recovery.pageShown() == .reload { restartAfterProcessEnded(in: view) }
+  }
+
+  var isWaitingToBeShown: Bool { backgroundURL != nil }
+
+  func loadInBackground(laidOutLike shown: WebTab) {
+    guard webView == nil, let address = pendingURL else { return }
+    restoring?.cancel()
+    restoring = nil
+    insets = shown.insets
+    guard let view = ensureWebView() else { return }
+    if let size = shown.webView?.bounds.size { view.frame.size = size }
+    backgroundURL = address
+    startPending(in: view)
+  }
+
+  private func startOverWhenShown() -> Bool {
+    guard let address = backgroundURL else { return false }
+    unload()
+    pendingState = nil
+    pendingURL = address
+    return true
+  }
+
+  private func untilShown() async {
+    guard backgroundURL != nil else { return }
+    await withCheckedContinuation { shownWaiters.append($0) }
+  }
+
+  private func stopWaitingToBeShown() {
+    backgroundURL = nil
+    let waiters = shownWaiters
+    shownWaiters.removeAll()
+    for waiter in waiters { waiter.resume() }
   }
 
   @discardableResult
@@ -243,6 +279,7 @@ public final class WebTab: NSObject {
   }
 
   private func stopViewWork() {
+    stopWaitingToBeShown()
     findWatch?.cancel()
     findWatch = nil
     if state.isFindPresented { state.isFindPresented = false }
@@ -519,7 +556,7 @@ public final class WebTab: NSObject {
   }
 
   private func receiveMedia(_ message: WKScriptMessage) {
-    guard message.webView === webView, message.world.name == PageScripts.mediaWorldName, let report = MediaReport.parse(message.body) else { return }
+    guard message.webView === webView, !isWaitingToBeShown, message.world.name == PageScripts.mediaWorldName, let report = MediaReport.parse(message.body) else { return }
     let next = MediaReport.shown(report, replacing: reportedMedia)
     if next != nil { mediaFrame = message.frameInfo }
     let wasFloating = reportedMedia?.inPictureInPicture == true
@@ -636,7 +673,7 @@ extension WebTab: WKNavigationDelegate {
       isLinkTap: navigationAction.navigationType == .linkActivated,
       isRedirect: isMainFrame && isProvisional
     )
-    if NavigationPolicy.triesAppFirst(request, from: webView.url), let session, let url = request.url, await session.openInApp(url) {
+    if state.isLive, NavigationPolicy.triesAppFirst(request, from: webView.url), let session, let url = request.url, await session.openInApp(url) {
       return (.cancel, preferences)
     }
     guard webView === self.webView else { return (.cancel, preferences) }
@@ -667,6 +704,7 @@ extension WebTab: WKNavigationDelegate {
     guard ResponseDownload.wanted(canShow: navigationResponse.canShowMIMEType, isMainFrame: navigationResponse.isForMainFrame, disposition: disposition) else {
       return .allow
     }
+    if navigationResponse.isForMainFrame, startOverWhenShown() { return .cancel }
     let canView = navigationResponse.canShowMIMEType
     let name = DownloadName.shown(suggested: navigationResponse.response.suggestedFilename, url: navigationResponse.response.url)
     let answer = await ask(.download(fileName: name, canView: canView), host: navigationResponse.response.url?.host() ?? state.barHost)
@@ -736,6 +774,7 @@ extension WebTab: WKNavigationDelegate {
     let failingURL = (error.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? (provisional ? nil : webView.url)
     let certificate = Self.leafCertificate(of: Self.trust(in: error.userInfo[NSURLErrorFailingURLPeerTrustErrorKey]))
     guard let failure = PageFailure.from(domain: error.domain, code: error.code, failingURL: failingURL, hasCertificate: certificate != nil) else { return }
+    guard !startOverWhenShown() else { return }
     refusedSite = failure.canVisitAnyway ? UntrustedSite(url: failingURL, certificate: certificate) : nil
     state.failure = refusedSite == nil && failure.kind == .notPrivate ? PageFailure(
       kind: failure.kind, title: failure.title, message: failure.message, failingURL: failure.failingURL, canVisitAnyway: false
@@ -847,6 +886,7 @@ extension WebTab: WKUIDelegate {
   public func webView(
     _ webView: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin, initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType
   ) async -> WKPermissionDecision {
+    await untilShown()
     guard webView === self.webView, state.isLive, let site = SitePermissionOrigin(scheme: origin.protocol, host: origin.host, port: origin.port)
     else { return .deny }
     let camera = type != .microphone
@@ -856,6 +896,7 @@ extension WebTab: WKUIDelegate {
 
   @available(iOS 27.0, *)
   public func webView(_ webView: WKWebView, requestGeolocationPermissionFor origin: WKSecurityOrigin, initiatedBy frame: WKFrameInfo) async -> WKPermissionDecision {
+    await untilShown()
     guard webView === self.webView, state.isLive, let site = SitePermissionOrigin(scheme: origin.protocol, host: origin.host, port: origin.port)
     else { return .deny }
     return await decide([.location], site: site, kind: .location)
