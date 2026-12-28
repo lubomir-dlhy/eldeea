@@ -6,7 +6,7 @@ import WebKit
 @testable import ArdiaWeb
 
 @Suite(.serialized, .timeLimit(.minutes(1))) struct DownloadResumeTests {
-  static let half = "bytes=\(FileSite.size / 2)-"
+  static let half = "bytes=\(FileSite.size / 2 - Int(DownloadCenter.overlap))-"
   static let own = Data("a file of my own".utf8)
 
   @Test func `retry asks only for the rest and fills the same row`() async throws {
@@ -37,6 +37,29 @@ import WebKit
     #expect(stage.center.items.map(\.id) == [broken.id])
     #expect(stage.center.items.first?.phase == .finished(stage.file))
     #expect(stage.parts.isEmpty)
+    if change == .newFile { #expect(stage.site.ranges == [nil, Self.half]) }
+  }
+
+  @Test(arguments: FileSite.Validator.allCases)
+  func `only a strong tag or a date lets a download continue`(validator: FileSite.Validator) async throws {
+    let stage = try await DownloadStage()
+    stage.site.validator = validator
+    let broken = try await stage.breakOff()
+    #expect(stage.parts.count == (validator == .weak ? 0 : 1))
+    #expect(stage.center.retry(broken.id))
+    await stage.settle()
+    #expect(stage.site.ranges == [nil, validator == .weak ? nil : Self.half])
+    #expect(stage.result() == ["file.bin": FileSite.body(1)])
+  }
+
+  @Test func `a very small part is not continued`() async throws {
+    let stage = try await DownloadStage()
+    stage.site.share = 10
+    let broken = try await stage.breakOff()
+    #expect(stage.center.retry(broken.id))
+    await stage.settle()
+    #expect(stage.site.ranges == [nil, nil])
+    #expect(stage.result() == ["file.bin": FileSite.body(1)])
   }
 
   @Test(arguments: [false, true])
@@ -75,11 +98,14 @@ import WebKit
     #expect(stage.result() == ["file.bin": FileSite.body(1)])
   }
 
-  @Test func `a web page that was asked for can be loaded again`() async throws {
+  @Test(arguments: [true, false])
+  func `a web page that was asked for or is sent as a file can be loaded again`(isAttachment: Bool) async throws {
     let stage = try await DownloadStage()
-    stage.site.type = "text/html"
+    stage.site.isAttachment = isAttachment
+    stage.site.type = isAttachment ? stage.site.type : "text/html"
     stage.site.change = .noValidator
     let broken = try await stage.breakOff()
+    stage.site.type = "text/html"
     #expect(stage.center.retry(broken.id))
     await stage.settle()
     #expect(stage.result().values.map(\.self) == [FileSite.body(1)])
@@ -107,8 +133,14 @@ import WebKit
 
   @Test func `two files of one name both arrive`() async throws {
     let stage = try await DownloadStage()
+    stage.site.stalls = true
     await stage.start()
     await stage.start()
+    await stage.until { stage.parts.count == 2 }
+    #expect(stage.center.items.map(\.name) == ["file.bin", "file 2.bin"])
+    stage.center.items.map(\.id).forEach(stage.center.cancel)
+    stage.site.stalls = false
+    stage.center.items.map(\.id).forEach { #expect(stage.center.retry($0)) }
     await stage.settle()
     #expect(stage.result() == ["file.bin": FileSite.body(1), "file 2.bin": FileSite.body(1)])
     #expect(Set(stage.center.items.map(\.name)) == ["file.bin", "file 2.bin"])
@@ -136,6 +168,14 @@ import WebKit
     await stage.start()
     await stage.settle()
     stage.center.forget(stage.center.items.map(\.id))
+    #expect(stage.result() == ["file.bin": FileSite.body(1)])
+  }
+
+  @Test func `removing a running row still lets its file arrive`() async throws {
+    let stage = try await DownloadStage()
+    await stage.start()
+    stage.center.forget(stage.center.items.map(\.id))
+    await stage.settle()
     #expect(stage.result() == ["file.bin": FileSite.body(1)])
   }
 
@@ -243,14 +283,29 @@ final class FileSite {
     case noRange
     case noValidator
     case newFile
+    case newFileIgnoringCondition
     case newSize
     case newSizeIgnoringCondition
 
     var version: Int {
       switch self {
       case .noRange, .noValidator: 1
-      case .newFile: 2
+      case .newFile, .newFileIgnoringCondition: 2
       case .newSize, .newSizeIgnoringCondition: 3
+      }
+    }
+  }
+
+  enum Validator: CaseIterable {
+    case strong
+    case modified
+    case weak
+
+    func header(_ version: Int) -> (name: String, value: String) {
+      switch self {
+      case .strong: ("ETag", "\"v\(version)\"")
+      case .modified: ("Last-Modified", "Mon, 0\(version) Jun 2026 00:00:00 GMT")
+      case .weak: ("ETag", "W/\"v\(version)\"")
       }
     }
   }
@@ -265,10 +320,13 @@ final class FileSite {
 
   static let size = 1 << 20
   var change: Change?
+  var validator = Validator.strong
   var refusal: Refusal?
   var type = "application/octet-stream"
   var cuts = 0
+  var share = 2
   var stalls = false
+  var isAttachment = true
   var isDown = false
   private(set) var cookies: [String?] = []
   private(set) var ranges: [String?] = []
@@ -340,19 +398,19 @@ final class FileSite {
 
   private func answer(_ connection: NWConnection, range: String?, condition: String?) {
     let version = change?.version ?? 1
-    let tag = "\"v\(version)\""
-    let isCurrent = condition == nil || condition == tag || change == .newSizeIgnoringCondition
+    let tag = validator.header(version)
+    let isCurrent = condition == nil || condition == tag.value || change == .newSizeIgnoringCondition || change == .newFileIgnoringCondition
     let honoured = change != .noRange && change != .noValidator && isCurrent
     let start = honoured ? range.flatMap { Int($0.dropFirst(6).prefix { $0.isNumber }) } ?? 0 : 0
     let body = Self.body(version)
     let rest = body[start...]
     var head = start > 0 ? "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes \(start)-\(body.count - 1)/\(body.count)\r\n" : "HTTP/1.1 200 OK\r\n"
-    head += "Content-Type: \(type)\r\nContent-Disposition: attachment; filename=file.bin\r\nContent-Length: \(rest.count)\r\n"
-    if change != .noValidator { head += "ETag: \(tag)\r\n" }
+    head += "Content-Type: \(type)\r\nContent-Disposition: \(isAttachment ? "attachment" : "inline"); filename=file.bin\r\nContent-Length: \(rest.count)\r\n"
+    if change != .noValidator { head += "\(tag.name): \(tag.value)\r\n" }
     if change != .noRange && change != .noValidator { head += "Accept-Ranges: bytes\r\n" }
     let isCut = cuts > 0 || stalls
     cuts = max(cuts - 1, 0)
-    connection.send(content: Data((head + "Connection: close\r\n\r\n").utf8) + rest.prefix(isCut ? rest.count / 2 : rest.count), completion: .contentProcessed { [stalls] _ in
+    connection.send(content: Data((head + "Connection: close\r\n\r\n").utf8) + rest.prefix(isCut ? rest.count / share : rest.count), completion: .contentProcessed { [stalls] _ in
       if !stalls { connection.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in }) }
     })
     hold(connection)
