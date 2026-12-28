@@ -19,8 +19,6 @@ wins where they differ.
   hash signs users out everywhere.
 - The Release section, `release-ios`, `asc.mjs` and `ios-release.yml` target Ardia's team and App Store record. Don't use
   them for Eldeea, which is archived with plain `xcodebuild archive`. Archive for upload, or upload, only when asked.
-- `release-parity.test.mjs` holds the project to Ardia's team, so it fails here. Don't change the team or
-  `release-contract.json` to make it pass.
 - The rule that Android gets every feature (`apps/phone/AGENTS.md`) is upstream's. Eldeea is iPhone only.
 
 ## What this is
