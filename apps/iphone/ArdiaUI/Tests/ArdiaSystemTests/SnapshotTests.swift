@@ -94,6 +94,24 @@ struct SnapshotTests {
     #expect(!recent.contains { $0.url.contains("secret") || $0.url.contains("bad") || $0.tabID == "blank" || $0.tabID == "file" })
   }
 
+  @Test func recentTabsMatchCleaningEveryTabFirst() {
+    let ids = ["a", "b", "c", "", "bad/id", "tab-1"]
+    let urls = ["https://one.example/", "HTTPS://user:pass@two.example/x", " https://three.example/ ", "", "file:///etc/passwd", "javascript:alert(1)", "https://"]
+    let titles = ["Title", "", "  Spaced\nout  ", String(repeating: "long ", count: 200)]
+    for _ in 0..<400 {
+      let candidates = (0..<Int.random(in: 0...40)).map { index in
+        SystemTabCandidate(
+          id: Bool.random() ? "t\(index)" : ids.randomElement()!, title: titles.randomElement()!,
+          url: Bool.random() ? "https://t\(index).example/" : urls.randomElement()!, isPrivate: Int.random(in: 0..<4) == 0,
+          lastActiveMs: Int64.random(in: 0...6))
+      }
+      let everyTab = candidates.filter { !$0.isPrivate }.sorted { $0.lastActiveMs > $1.lastActiveMs }
+        .map { SystemSnapshot(recentTabs: [SystemTab(title: $0.title, url: $0.url, tabID: $0.id)]).sanitized().recentTabs }
+        .flatMap(\.self)
+      #expect(SystemTabCandidate.recentTabs(candidates) == Array(everyTab.prefix(SystemSnapshot.recentTabLimit)))
+    }
+  }
+
   @Test func phoneTabsSurviveARoundTripAndOlderFilesStillDecode() throws {
     let scratch = try ScratchDirectory()
     let store = SnapshotStore(directory: scratch.url)
