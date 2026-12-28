@@ -6,7 +6,7 @@ import WebKit
 @testable import ArdiaWeb
 
 @Suite(.serialized, .timeLimit(.minutes(1))) struct DownloadResumeTests {
-  static let half = "bytes=\(FileSite.size / 2 - Int(DownloadCenter.overlap))-"
+  static let half = "bytes=\(FileSite.size / 2)-"
   static let own = Data("a file of my own".utf8)
 
   @Test func `retry asks only for the rest and fills the same row`() async throws {
@@ -37,7 +37,8 @@ import WebKit
     #expect(stage.center.items.map(\.id) == [broken.id])
     #expect(stage.center.items.first?.phase == .finished(stage.file))
     #expect(stage.parts.isEmpty)
-    if change == .newFile { #expect(stage.site.ranges == [nil, Self.half]) }
+    let isOneRequest = change == .newFile || change == .noRange
+    #expect(stage.site.ranges.count == (isOneRequest || change == .noValidator ? 2 : 3))
   }
 
   @Test(arguments: FileSite.Validator.allCases)
@@ -52,22 +53,44 @@ import WebKit
     #expect(stage.result() == ["file.bin": FileSite.body(1)])
   }
 
-  @Test func `a very small part is not continued`() async throws {
+  @Test func `a new file of another size is noticed before all of it was sent`() async throws {
     let stage = try await DownloadStage()
-    stage.site.share = 10
     let broken = try await stage.breakOff()
+    stage.site.change = .newSize
+    stage.site.stalls = true
     #expect(stage.center.retry(broken.id))
+    await stage.until { stage.site.ranges.count == 3 }
+    #expect(stage.site.ranges == [nil, Self.half, nil])
+    #expect(stage.center.items.map(\.phase) == [.running])
+  }
+
+  @Test(arguments: [true, false])
+  func `empty resume data or a missing part means a full load`(isEmpty: Bool) async throws {
+    let stage = try await DownloadStage()
+    stage.site.stalls = isEmpty
+    if isEmpty {
+      await stage.start()
+      await stage.until { stage.parts.count == 1 }
+      stage.center.download(try #require(stage.download), didFailWithError: URLError(.networkConnectionLost), resumeData: Data())
+    } else {
+      _ = try await stage.breakOff()
+      try FileManager.default.removeItem(at: stage.partsFolder)
+    }
+    #expect(stage.parts.isEmpty)
+    stage.site.stalls = false
+    #expect(stage.center.retry(stage.center.items[0].id))
     await stage.settle()
     #expect(stage.site.ranges == [nil, nil])
     #expect(stage.result() == ["file.bin": FileSite.body(1)])
   }
 
-  @Test(arguments: [false, true])
-  func `a retry that breaks or finds no connection can still continue`(isDown: Bool) async throws {
+  @Test(arguments: [nil, 2, 20])
+  func `a retry that breaks or finds no connection can still continue`(share: Int?) async throws {
     let stage = try await DownloadStage()
     let broken = try await stage.breakOff()
-    stage.site.isDown = isDown
-    stage.site.cuts = isDown ? 0 : 1
+    stage.site.isDown = share == nil
+    stage.site.cuts = share == nil ? 0 : 1
+    stage.site.share = share ?? 2
     #expect(stage.center.retry(broken.id))
     await stage.settle()
     #expect(stage.center.items.first?.phase == .failed(.network))
@@ -75,7 +98,7 @@ import WebKit
     stage.site.isDown = false
     #expect(stage.center.retry(broken.id))
     await stage.settle()
-    #expect(stage.site.ranges.last == Self.half)
+    #expect(stage.site.ranges == [nil] + Array(repeating: Self.half, count: share == nil ? 1 : 2))
     #expect(stage.result() == ["file.bin": FileSite.body(1)])
   }
 
@@ -233,6 +256,7 @@ private final class DownloadStage {
   let folder = FileManager.default.temporaryDirectory.appending(path: "ardia-resume-\(UUID().uuidString)", directoryHint: .isDirectory)
   let partsFolder = URL.cachesDirectory.appending(path: "ardia-parts-\(UUID().uuidString)", directoryHint: .isDirectory)
   var view: WKWebView?
+  var download: WKDownload?
 
   init() async throws {
     site = try await FileSite()
@@ -259,6 +283,7 @@ private final class DownloadStage {
 
   func start(isPrivate: Bool = false) async {
     guard let download = await view?.startDownload(using: URLRequest(url: site.address)) else { return }
+    self.download = download
     center.track(download, isPrivate: isPrivate)
   }
 
@@ -283,14 +308,13 @@ final class FileSite {
     case noRange
     case noValidator
     case newFile
-    case newFileIgnoringCondition
     case newSize
     case newSizeIgnoringCondition
 
     var version: Int {
       switch self {
       case .noRange, .noValidator: 1
-      case .newFile, .newFileIgnoringCondition: 2
+      case .newFile: 2
       case .newSize, .newSizeIgnoringCondition: 3
       }
     }
@@ -399,7 +423,7 @@ final class FileSite {
   private func answer(_ connection: NWConnection, range: String?, condition: String?) {
     let version = change?.version ?? 1
     let tag = validator.header(version)
-    let isCurrent = condition == nil || condition == tag.value || change == .newSizeIgnoringCondition || change == .newFileIgnoringCondition
+    let isCurrent = condition == nil || condition == tag.value || change == .newSizeIgnoringCondition
     let honoured = change != .noRange && change != .noValidator && isCurrent
     let start = honoured ? range.flatMap { Int($0.dropFirst(6).prefix { $0.isNumber }) } ?? 0 : 0
     let body = Self.body(version)

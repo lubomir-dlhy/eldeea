@@ -33,6 +33,7 @@ public final class DownloadCenter: NSObject {
     let copy: URL
     let file: URL
     let resumeData: Data
+    let size: Int64
   }
 
   private struct Attempt {
@@ -46,6 +47,11 @@ public final class DownloadCenter: NSObject {
     var file: URL?
     var kept: Kept?
     var isResumed = false
+
+    func isOther(_ total: Int64) -> Bool {
+      guard isResumed, let size, let kept else { return false }
+      return total != size && total != size + kept.size
+    }
   }
 
   public private(set) var items: [Item] = []
@@ -61,7 +67,6 @@ public final class DownloadCenter: NSObject {
   @ObservationIgnored private let now: () -> TimeInterval
 
   public static let keptFailures = 20
-  static let overlap: Int64 = 1 << 16
 
   public init(
     directory: URL? = DownloadCenter.standardDirectory(), parts: URL? = DownloadCenter.standardParts(),
@@ -124,7 +129,7 @@ public final class DownloadCenter: NSObject {
 
   private func begin(_ id: UUID, at index: Int, resuming: Bool) -> Bool {
     guard var attempt = attempts[id], let configuration = attempt.configuration, let request = attempt.request else { return false }
-    let kept = resuming ? attempt.kept.flatMap { Self.prepare($0) ? $0 : nil } : nil
+    let kept = resuming ? attempt.kept.flatMap { kept in (try? FileManager.default.copyItem(at: kept.copy, to: kept.file)).map { kept } } : nil
     attempt.run += 1
     attempt.file = kept?.file
     attempt.isResumed = kept != nil
@@ -145,19 +150,12 @@ public final class DownloadCenter: NSObject {
     return true
   }
 
-  private static func prepare(_ kept: Kept) -> Bool {
-    guard let size = size(of: kept.copy), size >= 2 * overlap, (try? FileManager.default.copyItem(at: kept.copy, to: kept.file)) != nil else { return false }
-    return (try? FileHandle(forWritingTo: kept.file).truncate(atOffset: UInt64(size - overlap))) != nil
-  }
-
-  private static func isSound(_ file: URL, continuing kept: Kept) -> Bool {
-    guard let size = size(of: kept.copy), let start = sample(kept.copy, at: 0), let end = sample(kept.copy, at: size - overlap) else { return false }
-    return sample(file, at: size - overlap) == end || sample(file, at: 0) != start
-  }
-
-  private static func sample(_ file: URL, at offset: Int64) -> Data? {
-    guard let handle = try? FileHandle(forReadingFrom: file), (try? handle.seek(toOffset: UInt64(offset))) != nil else { return nil }
-    return try? handle.read(upToCount: Int(overlap))
+  private func reloadInFull(_ id: UUID, at index: Int) {
+    let file = attempts[id]?.file
+    if let entry = downloads.values.first(where: { $0.id == id }) { stop(entry.download, writing: file) }
+    unfollow(id)
+    remove(file)
+    _ = begin(id, at: index, resuming: false)
   }
 
   public func forget(_ ids: [UUID]) {
@@ -227,6 +225,7 @@ public final class DownloadCenter: NSObject {
 
   private func update(_ id: UUID, received: Int64, expected: Int64?) {
     guard let index = items.firstIndex(where: { $0.id == id }), items[index].phase == .running else { return }
+    if let expected, attempts[id]?.isOther(expected) == true { return reloadInFull(id, at: index) }
     items[index].received = max(received, 0)
     items[index].expected = expected
     observer?.downloadChanged(items[index])
@@ -344,12 +343,7 @@ extension DownloadCenter: WKDownloadDelegate {
   public func downloadDidFinish(_ download: WKDownload) {
     guard let id = item(for: download), let index = items.firstIndex(where: { $0.id == id }), let attempt = attempts[id], let file = attempt.file else { return }
     items[index].received = max(items[index].received, download.progress.completedUnitCount)
-    if attempt.isResumed, attempt.size != Self.size(of: file) || attempt.kept.map({ Self.isSound(file, continuing: $0) }) != true {
-      unfollow(id)
-      remove(file)
-      _ = begin(id, at: index, resuming: false)
-      return
-    }
+    if attempt.isResumed, attempt.size != Self.size(of: file) { return reloadInFull(id, at: index) }
     guard let shown = destination(for: attempt.name, of: id), (try? FileManager.default.moveItem(at: file, to: shown)) != nil else {
       return finish(id, phase: .failed(.cannotWrite))
     }
@@ -365,9 +359,11 @@ extension DownloadCenter: WKDownloadDelegate {
   public func download(_ download: WKDownload, didFailWithError error: any Error, resumeData: Data?) {
     guard let id = item(for: download) else { return }
     let error = error as NSError
-    if let attempt = attempts[id], !attempt.isResumed, attempt.hasValidator, attempt.size != nil, let resumeData, let file = attempt.file {
+    if let attempt = attempts[id], !attempt.isResumed, attempt.hasValidator, attempt.size != nil, let resumeData, !resumeData.isEmpty, let file = attempt.file,
+      let part = Self.size(of: file)
+    {
       let copy = file.appendingPathExtension("kept")
-      if (try? FileManager.default.moveItem(at: file, to: copy)) != nil { attempts[id]?.kept = Kept(copy: copy, file: file, resumeData: resumeData) }
+      if (try? FileManager.default.moveItem(at: file, to: copy)) != nil { attempts[id]?.kept = Kept(copy: copy, file: file, resumeData: resumeData, size: part) }
     }
     finish(id, phase: .failed(DownloadFailureReason.from(domain: error.domain, code: error.code)))
   }
