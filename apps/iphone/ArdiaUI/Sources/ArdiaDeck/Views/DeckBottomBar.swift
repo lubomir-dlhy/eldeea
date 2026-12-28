@@ -35,7 +35,7 @@ struct DeckBottomBar: View {
         } else {
           DeckIncognitoSwitch(deck: deck, size: BarInsets.control, action: onIncognito)
         }
-        DeckSearchField(deck: deck)
+        DeckAddressButton { onNewTab(incognito) }
         DeckPlusButton(deck: deck, onNewTab: onNewTab)
       }
     }
@@ -43,8 +43,37 @@ struct DeckBottomBar: View {
   }
 }
 
+struct DeckAddressButton: View {
+  let action: () -> Void
+
+  @Environment(\.glassClarity) private var clarity
+
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: Spacing.tight) {
+        Image(systemName: "magnifyingglass")
+          .fixedFont(FixedFont(size: 14, weight: .medium, cap: DynamicTypeCap.chrome))
+          .foregroundStyle(.primary)
+        Text(DeckCopy.searchOrEnterWebsite)
+          .font(.callout)
+          .foregroundStyle(Color(uiColor: .placeholderText))
+          .lineLimit(1)
+          .minimumScaleFactor(0.85)
+      }
+      .padding(.horizontal, Spacing.page)
+      .frame(maxWidth: .infinity, minHeight: BarInsets.control, maxHeight: BarInsets.control, alignment: .leading)
+      .contentShape(.capsule)
+      .clarityGlass(clarity.glass.interactive(), clarity: clarity, in: .capsule)
+    }
+    .buttonStyle(.ardiaGlyphOnGlass)
+    .accessibilityLabel(DeckCopy.searchOrEnterWebsite)
+    .accessibilityHint("Opens a new tab.")
+  }
+}
+
 struct DeckSearchField: View {
   let deck: DeckModel
+  let onClose: () -> Void
 
   @State private var text = ""
   @FocusState private var focused: Bool
@@ -63,25 +92,26 @@ struct DeckSearchField: View {
         .submitLabel(.search)
         .focused($focused)
         .onSubmit { focused = false }
-      if !text.isEmpty {
-        Button {
-          text = ""
-        } label: {
-          Image(systemName: "xmark.circle.fill")
-            .foregroundStyle(.primary)
-            .frame(width: HitTarget.minimum, height: HitTarget.minimum)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.ardiaGlyphOnGlass)
-        .accessibilityLabel("Clear Text")
+      Button {
+        text = ""
+        deck.setQuery("")
+        onClose()
+      } label: {
+        Image(systemName: "xmark.circle.fill")
+          .foregroundStyle(.primary)
+          .frame(width: HitTarget.minimum, height: HitTarget.minimum)
+          .contentShape(.rect)
       }
+      .buttonStyle(.ardiaGlyphOnGlass)
+      .accessibilityLabel("Close Tab Search")
     }
     .padding(.leading, Spacing.page)
-    .padding(.trailing, text.isEmpty ? Spacing.page : 2)
-    .frame(maxWidth: .infinity, minHeight: BarInsets.control, maxHeight: BarInsets.control)
+    .padding(.trailing, 2)
+    .frame(maxWidth: .infinity, minHeight: HitTarget.minimum, maxHeight: HitTarget.minimum)
     .clarityGlass(clarity.glass.interactive(), clarity: clarity, in: .capsule)
+    .onAppear { focused = true }
+    .onDisappear { deck.setQuery("") }
     .onChange(of: text) { _, query in deck.setQuery(query) }
-    .onChange(of: deck.side) { _, _ in text = "" }
   }
 }
 

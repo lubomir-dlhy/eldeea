@@ -7,13 +7,31 @@ struct DeckHeaderRow: View {
   let deck: DeckModel
   let onIncognito: () -> Void
 
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var searchingTabs = false
+
   private var incognito: Bool { deck.side.isIncognito }
 
   var body: some View {
     GlassEffectContainer(spacing: GlassTokens.deckHeaderSpacing) {
       HStack(spacing: GlassTokens.deckHeaderSpacing) {
-        DeckSpaceSwitcher(deck: deck)
-        Spacer(minLength: Spacing.tight)
+        if searchingTabs {
+          DeckSearchField(deck: deck) { setSearchingTabs(false) }
+        } else {
+          DeckSpaceSwitcher(deck: deck)
+          Button {
+            setSearchingTabs(true)
+          } label: {
+            DeckGlassCircle(size: HitTarget.minimum, incognito: incognito, tint: nil) {
+              Image(systemName: "magnifyingglass")
+                .fixedFont(FixedFont(size: 16, weight: .medium, cap: DynamicTypeCap.chrome))
+                .foregroundStyle(.primary)
+            }
+          }
+          .buttonStyle(.ardiaGlyphOnGlass)
+          .accessibilityLabel(DeckCopy.searchTabs)
+          Spacer(minLength: Spacing.tight)
+        }
         if deck.snapshot.syncOn {
           DeckIncognitoSwitch(deck: deck, size: HitTarget.minimum, action: onIncognito)
         }
@@ -21,6 +39,12 @@ struct DeckHeaderRow: View {
       }
     }
     .incognitoGlassScheme(incognito)
+    .onChange(of: deck.side) { _, _ in setSearchingTabs(false) }
+  }
+
+  private func setSearchingTabs(_ on: Bool) {
+    guard searchingTabs != on else { return }
+    withAnimation(Motion.layout.animation(reduceMotion: reduceMotion)) { searchingTabs = on }
   }
 }
 
@@ -55,11 +79,16 @@ struct DeckSpaceSwitcher: View {
       Menu {
         Picker("Space", selection: spaceBinding) {
           ForEach(spaces) { space in
-            Label(space.name, systemImage: space.symbol ?? "square.stack").tag(space.id)
+            Label { Text(space.name) } icon: { space.menuIcon }.tag(space.id)
           }
         }
       } label: {
         HStack(spacing: 6) {
+          if let space = deck.snapshot.currentSpace {
+            DeckSpaceGlyph(space: space)
+              .font(.body)
+              .foregroundStyle(.primary)
+          }
           Text(deck.snapshot.currentSpace?.name ?? "")
             .font(.body)
             .foregroundStyle(.primary)
@@ -74,6 +103,7 @@ struct DeckSpaceSwitcher: View {
         .clarityGlass(clarity.glass.interactive(), clarity: clarity, in: .capsule)
       }
       .menuOrder(.fixed)
+      .tint(.primary)
       .accessibilityLabel("Space, " + (deck.snapshot.currentSpace?.name ?? ""))
       .accessibilityHint("Shows your Mac’s spaces.")
     }
