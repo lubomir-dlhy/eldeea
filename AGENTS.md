@@ -4,6 +4,14 @@ Ardia is a macOS-first Chromium browser (GPUI/Rust desktop app in `crates/`, Ard
 
 This file holds universal rules and pointers. Read the domain guide in `.agents/guides/` or the nearest nested `AGENTS.md` before working in that area.
 
+## This checkout is the Eldeea fork
+
+`eldeea-ios` carries Eldeea, a personal rebrand of the native iPhone app. Everything else here is upstream Ardia (`ardia-browser/ardia`). Read "Eldeea fork" in `apps/iphone/AGENTS.md` before iPhone work. Where this section and the rules below differ, this section wins on `eldeea-ios`:
+
+- Do what was asked. List other bugs, stale docs or cleanups at the end instead of fixing them here; each extra edit to an upstream file is a future merge conflict.
+- Issues, `ui-approved`, reviewer bots, the Land gate and attached before/after videos are for pull requests to upstream. Work on this branch needs none of them.
+- Workflows run on pull requests and pushes to `main`, so a push to `eldeea-ios` gets no CI. Run the checks for what you changed locally, once, and say what you could not run. Check further for sync, storage, migration, password or identity changes.
+
 ## Knowledge & Anti-Scatter Rule
 
 - **Everything that helps any contributor or agent belongs in this repo**, never in private scratch files or local agent memory:
