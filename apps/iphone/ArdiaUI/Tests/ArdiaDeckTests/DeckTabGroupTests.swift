@@ -26,6 +26,41 @@ struct DeckTabGroupTests {
     #expect(TabGroupLayout.scoped([group], to: ["a", "c"]).isEmpty)
   }
 
+  @Test func `scoping keeps group order, tab order and repeated ids`() {
+    let groups = [
+      TabGroupEntry(id: "late", name: "Late", isCollapsed: true, tabIDs: ["c", "a", "c", "gone"]),
+      TabGroupEntry(id: "hidden", name: "Hidden", tabIDs: ["gone"]),
+      TabGroupEntry(id: "empty", name: "Empty", tabIDs: []),
+      TabGroupEntry(id: "shared", name: "Shared", isPrivate: true, tabIDs: ["b", "a"]),
+    ]
+    #expect(TabGroupLayout.scoped(groups, to: ["a", "b", "a", "c", "d"]) == [
+      TabGroupEntry(id: "late", name: "Late", isCollapsed: true, tabIDs: ["a", "a", "c"]),
+      TabGroupEntry(id: "shared", name: "Shared", isPrivate: true, tabIDs: ["a", "b", "a"]),
+    ])
+    #expect(TabGroupLayout.scoped(groups, to: []).isEmpty)
+    #expect(TabGroupLayout.scoped([], to: ["a"]).isEmpty)
+  }
+
+  @Test func `scoping matches a plain membership filter on random groups`() {
+    var state: UInt64 = 7
+    func random(_ bound: Int) -> Int {
+      state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+      return Int((state >> 33) % UInt64(bound))
+    }
+    for _ in 0..<2000 {
+      let tabIDs = (0..<random(15)).map { _ in "t\(random(13))" }
+      let groups = (0..<random(6)).map { _ in
+        TabGroupEntry(id: "g\(random(4))", name: "G", tabIDs: (0..<random(8)).map { _ in "t\(random(15))" })
+      }
+      let expected = groups.compactMap { group in
+        var kept = group
+        kept.tabIDs = tabIDs.filter(group.tabIDs.contains)
+        return kept.tabIDs.isEmpty ? nil : kept
+      }
+      #expect(TabGroupLayout.scoped(groups, to: tabIDs) == expected)
+    }
+  }
+
   @Test func `a rejected group submission reports the failure`() throws {
     let (app, _, deck) = Self.fixture()
     let editor = DeckGroupEditor.create(tabIDs: ["closed"], suggested: "News")
