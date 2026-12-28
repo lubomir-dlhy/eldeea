@@ -7,12 +7,13 @@ import { fileURLToPath } from "node:url";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PROJECT = join(ROOT, "Ardia.xcodeproj");
 const TEAM = "JKKTH6BN85";
+const SHIPPING_TEAM = "U5L5T3NGVV";
 const DEPLOYMENT = "26.0";
 const TOOLS = "2720";
 const FEATURES = ["ArdiaBrowsing", "ArdiaDuo", "ArdiaWeb", "ArdiaSearch", "ArdiaStart", "ArdiaDeck", "ArdiaLibrary", "ArdiaPageMenu", "ArdiaSettings", "ArdiaOnboarding"];
 const IDENTITIES = {
   isolated: { bundleRoot: "com.shivamhwp.ardiarust", appGroup: "group.com.shivamhwp.ardiarust", urlScheme: "ardiarust", displayName: "Ardia Rust" },
-  replacement: { bundleRoot: "com.ardia.browser.ios", appGroup: "group.com.ardia.browser.ios", urlScheme: "ardia", displayName: "Ardia" },
+  replacement: { bundleRoot: "com.ardia.browser.ios", appGroup: "group.com.ardia.browser.ios", urlScheme: "ardia", displayName: "Ardia", team: SHIPPING_TEAM },
   fixture: { bundleRoot: "com.shivamhwp.ardiaupgrade", appGroup: "group.com.shivamhwp.ardiaupgrade", urlScheme: "ardiaupgrade", displayName: "Ardia Upgrade" },
   eldeea: { bundleRoot: "com.lubomirdlhy.eldeea", appGroup: "group.com.lubomirdlhy.eldeea", urlScheme: "eldeea", displayName: "Eldeea" },
 };
@@ -107,6 +108,7 @@ const identitySettings = Object.fromEntries(
     [`ARDIA_APP_GROUP_${name}`, identity.appGroup],
     [`ARDIA_BUNDLE_ROOT_${name}`, identity.bundleRoot],
     [`ARDIA_DISPLAY_NAME_${name}`, identity.displayName],
+    [`ARDIA_TEAM_${name}`, identity.team ?? TEAM],
     [`ARDIA_URL_SCHEME_${name}`, identity.urlScheme],
   ]),
 );
@@ -131,7 +133,7 @@ const projectSettings = {
   CLANG_ENABLE_OBJC_ARC: "YES",
   CODE_SIGN_STYLE: "Automatic",
   CURRENT_PROJECT_VERSION: "1",
-  DEVELOPMENT_TEAM: TEAM,
+  DEVELOPMENT_TEAM: "$(ARDIA_TEAM_$(ARDIA_IDENTITY))",
   ENABLE_STRICT_OBJC_MSGSEND: "YES",
   ENABLE_USER_SCRIPT_SANDBOXING: "YES",
   GCC_TREAT_WARNINGS_AS_ERRORS: "YES",
