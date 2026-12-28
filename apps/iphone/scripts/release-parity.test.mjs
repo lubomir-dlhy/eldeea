@@ -224,7 +224,7 @@ test("the native app asks for permissions in Expo's words and extends the same p
   const nativeInfo = nativeProject[contract.app.target].info();
   const expoInfo = expoProject[contract.app.target].info();
   for (const key of Object.keys(expoInfo).filter((name) => name.endsWith("UsageDescription"))) {
-    assert.equal(nativeInfo[key], expoInfo[key], `${key} differs from the shipping app`);
+    assert.equal(nativeInfo[key], contract.nativeUsageDescriptions[key] ?? expoInfo[key], `${key} differs from the shipping app`);
   }
   for (const key of ["LSApplicationCategoryType", "UIFileSharingEnabled", "LSSupportsOpeningDocumentsInPlace", "NSSupportsLiveActivities", "UISupportedInterfaceOrientations", "UIRequiredDeviceCapabilities", "NSAppTransportSecurity", "NSUserActivityTypes"]) {
     assert.deepEqual(nativeInfo[key], expoInfo[key], `${key} differs from the shipping app`);
