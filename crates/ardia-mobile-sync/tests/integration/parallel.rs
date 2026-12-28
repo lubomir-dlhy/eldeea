@@ -45,6 +45,7 @@ struct Folder {
     held: AtomicU64,
     most_held: AtomicU64,
     cancels: Option<(u64, CancelToken)>,
+    counting: Mutex<()>,
     together: Option<usize>,
     arrived: Mutex<usize>,
     everyone_arrived: Condvar,
@@ -90,12 +91,14 @@ impl SyncFolder for Folder {
         if let Some(count) = self.together {
             self.wait_for_the_others(count);
         }
+        let counting = self.counting.lock();
         let read = self.reads.fetch_add(1, Ordering::SeqCst);
         if let Some((at, token)) = &self.cancels
             && *at == read
         {
             token.cancel();
         }
+        drop(counting);
         let content = content.and_then(|bytes| {
             self.bytes.fetch_add(bytes.len() as u64, Ordering::SeqCst);
             if bytes.len() as u64 > max_bytes {
