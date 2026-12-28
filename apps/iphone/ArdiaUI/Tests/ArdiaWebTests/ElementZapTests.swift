@@ -216,6 +216,14 @@ import Testing
     #expect(!ElementZapScript.source.contains("attributeFilter: ['id', 'class', 'style']"))
   }
 
+  @Test func `picking shields frames and link callouts and stopping puts them back`() {
+    let source = ElementZapScript.source
+    #expect(source.contains("const FRAMES = 'iframe, object, embed';"))
+    #expect(source.contains("const HELD = ['-webkit-touch-callout', '-webkit-user-select'];"))
+    #expect(source.contains("shield();\n    for (const [name, handler] of listeners) { window.addEventListener"))
+    #expect(source.contains("unshield();\n    for (const [name, handler] of listeners) { window.removeEventListener"))
+  }
+
   @Test func `a page restored from the back forward cache stops picking`() {
     #expect(ElementZapScript.source.contains("'pageshow'"))
     #expect(ElementZapScript.source.contains("event.persisted && state.picking"))

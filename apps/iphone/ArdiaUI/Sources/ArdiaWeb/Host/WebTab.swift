@@ -161,6 +161,7 @@ public final class WebTab: NSObject {
 
   public func load(_ url: URL) {
     guard NavigationPolicy.isWebPage(url) else { return }
+    finishElementZap()
     state.failure = nil
     pendingTransition = .typed
     restoring?.cancel()
@@ -177,6 +178,7 @@ public final class WebTab: NSObject {
   }
 
   public func reload() {
+    finishElementZap()
     recovery.personReloaded()
     if let failing = state.failure?.failingURL {
       state.isRetrying = true
@@ -196,11 +198,13 @@ public final class WebTab: NSObject {
   public func stopLoading() { webView?.stopLoading() }
 
   public func goBack() {
+    finishElementZap()
     state.failure = nil
     webView?.goBack()
   }
 
   public func goForward() {
+    finishElementZap()
     state.failure = nil
     webView?.goForward()
   }
@@ -665,6 +669,7 @@ extension WebTab: WKNavigationDelegate {
   ) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
     guard webView === self.webView else { return (.cancel, preferences) }
     let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+    if state.isZapping, isMainFrame || navigationAction.navigationType != .other { return (.cancel, preferences) }
     if isMainFrame, pendingTransition != .typed || navigationAction.navigationType != .other {
       pendingTransition = Self.transition(for: navigationAction.navigationType, previous: pendingTransition)
     }
@@ -849,7 +854,7 @@ extension WebTab: WKUIDelegate {
     _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction,
     windowFeatures: WKWindowFeatures
   ) -> WKWebView? {
-    guard webView === self.webView, let url = navigationAction.request.url else { return nil }
+    guard webView === self.webView, !state.isZapping, let url = navigationAction.request.url else { return nil }
     let request = NavigationRequest(url: url, isMainFrame: true, isUserInitiated: true, isPrivate: isPrivate)
     switch NavigationPolicy.route(request) {
     case .web:
@@ -916,6 +921,7 @@ extension WebTab: WKUIDelegate {
   }
 
   public func webView(_ webView: WKWebView, contextMenuConfigurationFor elementInfo: WKContextMenuElementInfo) async -> UIContextMenuConfiguration? {
+    if state.isZapping { return UIContextMenuConfiguration() }
     guard webView === self.webView, let url = elementInfo.linkURL, NavigationPolicy.isWebPage(url) else { return nil }
     let isPrivate = isPrivate
     let dataStore = webView.configuration.websiteDataStore

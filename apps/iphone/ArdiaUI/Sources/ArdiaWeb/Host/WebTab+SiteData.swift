@@ -31,6 +31,7 @@ extension WebTab {
   }
 
   private func clear(_ types: Set<String>) {
+    finishElementZap()
     guard let webView, let host = webView.url?.host() ?? state.url?.host() else { return reload() }
     let store = webView.configuration.websiteDataStore
     Task { [weak self] in
