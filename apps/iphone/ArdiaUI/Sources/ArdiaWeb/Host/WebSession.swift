@@ -14,6 +14,7 @@ public final class WebSession {
   public static let shared = WebSession()
   public static let loadedLimit = 6
   static let backgroundLimit = 3
+  static let backgroundMemory: UInt64 = 5_000_000_000
 
   public let snapshots: TabSnapshotStore
   public let downloads: DownloadCenter
@@ -47,6 +48,9 @@ public final class WebSession {
   }
   @ObservationIgnored private let network = NWPathMonitor()
   @ObservationIgnored lazy var savesData: () -> Bool = { [network] in network.currentPath.isConstrained }
+  @ObservationIgnored var savesPower: () -> Bool = { ProcessInfo.processInfo.isLowPowerModeEnabled }
+  @ObservationIgnored var memory = ProcessInfo.processInfo.physicalMemory
+  @ObservationIgnored private var memoryRanLow = false
   @ObservationIgnored private var warming: Task<Void, Never>?
   @ObservationIgnored public var mediaPreferences = MediaPreferences() {
     didSet { if mediaPreferences != oldValue { nowPlaying?.update() } }
@@ -187,6 +191,7 @@ public final class WebSession {
   }
 
   public func didReceiveMemoryWarning() {
+    memoryRanLow = true
     let kept = mediaKeptTabIDs
     for tab in tabs.values where tab.id != liveTabID && !kept.contains(tab.id) && tab.webView != nil {
       tab.unload()
@@ -238,6 +243,7 @@ public final class WebSession {
   }
 
   public func sceneDidEnterBackground() {
+    memoryRanLow = false
     for tab in tabs.values { tab.saveState() }
     liveTab?.captureSnapshot()
     let sessions = sessions
@@ -370,8 +376,12 @@ public final class WebSession {
     }
   }
 
+  private var hasRoomToLoadAhead: Bool {
+    memory >= Self.backgroundMemory && !memoryRanLow && !savesData() && !savesPower() && liveTab?.state.isLoading != true
+  }
+
   private func loadInBackground(_ core: CoreTab, from source: WebTab) {
-    guard !savesData(), tabs.values.count(where: \.isWaitingToBeShown) < Self.backgroundLimit else { return }
+    guard hasRoomToLoadAhead, tabs.values.count(where: \.isWaitingToBeShown) < Self.backgroundLimit else { return }
     tab(for: core).loadInBackground(laidOutLike: liveTab ?? source)
     enforceLoadedLimit()
     revision &+= 1

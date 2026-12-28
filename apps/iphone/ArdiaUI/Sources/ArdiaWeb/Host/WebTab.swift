@@ -15,7 +15,7 @@ public final class WebTab: NSObject {
 
   private var observations: [NSKeyValueObservation] = []
   private var scrollTracker = ScrollDirectionTracker()
-  private var recovery = PageProcessRecovery()
+  private(set) var recovery = PageProcessRecovery()
   private var refreshHold = PullRefreshHold()
   private var refreshTimeout: Task<Void, Never>?
   private var snapshotTask: Task<Void, Never>?
@@ -790,6 +790,7 @@ extension WebTab: WKNavigationDelegate {
 
   public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
     guard webView === self.webView else { return }
+    resumeShownWaiters()
     state.cancelRequests()
     switch recovery.processEnded(shown: state.isLive, at: ProcessInfo.processInfo.systemUptime) {
     case .reload: restartAfterProcessEnded(in: webView)

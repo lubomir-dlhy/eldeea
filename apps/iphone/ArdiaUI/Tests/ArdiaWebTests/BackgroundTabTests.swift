@@ -47,14 +47,98 @@ import WebKit
     #expect(stage.site.count(of: "/page?9") == 1)
   }
 
-  @Test func `saving data leaves the page for when the tab is opened`() async throws {
+  @Test(arguments: Strain.allCases)
+  func `a strained phone leaves the page for when the tab is opened`(strain: Strain) async throws {
     let stage = try await Stage()
-    stage.session.savesData = { true }
+    switch strain {
+    case .savesData: stage.session.savesData = { true }
+    case .savesPower: stage.session.savesPower = { true }
+    case .smallMemory: stage.session.memory = 4_000_000_000
+    case .ranLow: stage.session.didReceiveMemoryWarning()
+    case .frontLoading:
+      stage.source.load(stage.site.address("/held"))
+      await stage.until { stage.source.state.isLoading && stage.site.count(of: "/held") == 1 }
+    }
     let tab = try stage.open("/page", loads: false)
     #expect(tab.webView == nil)
     stage.show(tab)
     await stage.until { tab.state.title == "page" }
     #expect(stage.site.count(of: "/page") == 1)
+  }
+
+  @Test func `loading ahead resumes once the person has left the app after a memory warning`() async throws {
+    let stage = try await Stage()
+    stage.session.didReceiveMemoryWarning()
+    _ = try stage.open("/page?1", loads: false)
+    stage.session.sceneDidEnterBackground()
+    _ = try stage.open("/page?2")
+  }
+
+  @Test(arguments: ["/page", "/held"])
+  func `a page whose process ends while waiting loads when the tab is opened`(path: String) async throws {
+    let stage = try await Stage()
+    let tab = try stage.open(path)
+    await stage.until { stage.site.count(of: path) == 1 && (path == "/held" || !tab.state.isLoading) }
+    try await stage.endProcess(of: tab)
+    stage.site.release()
+    #expect(tab.state.failure == nil)
+    stage.show(tab)
+    await stage.until { tab.state.title == String(path.dropFirst()) && !tab.state.isLoading }
+    #expect(tab.state.failure == nil)
+  }
+
+  @Test func `a permission question ends with the process that asked it`() async throws {
+    let stage = try await Stage()
+    let (tab, frame) = try await stage.openSecurePage()
+    var answer: WKPermissionDecision?
+    Task { answer = await Permission.camera.ask(tab, frame) }
+    try await stage.settle(tab)
+    try await stage.endProcess(of: tab)
+    await stage.until { answer != nil }
+    #expect(answer == .deny)
+    stage.show(tab)
+    #expect(tab.state.requests.isEmpty)
+  }
+
+  @Test func `a question on the page in front outlives the process of a page behind it`() async throws {
+    let stage = try await Stage()
+    let (tab, frame) = try await stage.openSecurePage()
+    stage.show(tab)
+    let behind = try stage.open("/page", from: tab)
+    await stage.until { behind.state.title == "page" && !behind.state.isLoading }
+    let asking = Task { await Permission.camera.ask(tab, frame) }
+    await stage.until { tab.state.request != nil }
+    try await stage.endProcess(of: behind)
+    try await stage.settle(tab)
+    let request = try #require(tab.state.request)
+    #expect(!request.isAnswered)
+    tab.state.finish(request, with: .accepted)
+    #expect(await asking.value == .grant)
+  }
+
+  @Test func `a page paused with the app while loading finishes that load`() async throws {
+    let stage = try await Stage()
+    let tab = try stage.open("/held")
+    await stage.until { stage.site.count(of: "/held") == 1 }
+    try await stage.pauseApp(with: tab) { stage.site.release() }
+    await stage.until { tab.state.title == "held" && !tab.state.isLoading }
+    stage.show(tab)
+    try await stage.settle(tab)
+    #expect(tab.state.failure == nil)
+    #expect(stage.site.count(of: "/held") == 1)
+  }
+
+  @Test func `a waiting question is still there after the app was left`() async throws {
+    let stage = try await Stage()
+    let tab = try stage.open("/once")
+    await stage.until { !tab.state.requests.isEmpty }
+    try await stage.pauseApp(with: tab) {}
+    stage.show(tab)
+    let request = try #require(tab.state.request)
+    tab.state.finish(request, with: .accepted)
+    await stage.until { stage.session.downloads.items.first.map { $0.phase != .running } ?? false }
+    guard case .finished = stage.session.downloads.items.first?.phase else { return #expect(Bool(false)) }
+    #expect(stage.site.count(of: "/once") == 1)
   }
 
   @Test func `a memory warning leaves the tab able to load`() async throws {
@@ -243,6 +327,8 @@ import WebKit
 
 enum Release: CaseIterable { case closed, evicted, moved, memoryWarning }
 
+enum Strain: CaseIterable { case savesData, savesPower, smallMemory, ranLow, frontLoading }
+
 enum Permission: CaseIterable {
   case camera, location
 
@@ -302,6 +388,8 @@ private final class Stage {
     downloads = folder
     session = WebSession(snapshots: TabSnapshotStore(directory: nil), downloads: DownloadCenter(directory: folder), sessions: SessionStateStore(directory: nil))
     session.savesData = { false }
+    session.savesPower = { false }
+    session.memory = 8_000_000_000
     session.attach(model)
     source = session.show(tabs[0])
     source.webView?.frame.size = Self.size
@@ -309,8 +397,8 @@ private final class Stage {
 
   func core(_ id: String) -> CoreTab { model.tabs.tabs.first { $0.id == id }! }
 
-  func open(_ path: String, loads: Bool = true) throws -> WebTab {
-    session.openInNewTab(site.address(path), from: source, background: true)
+  func open(_ path: String, from page: WebTab? = nil, loads: Bool = true) throws -> WebTab {
+    session.openInNewTab(site.address(path), from: page ?? source, background: true)
     let core = try #require(model.tabs.tabs.last)
     try #require((session.existingTab(core.id) != nil) == loads)
     return session.tab(for: core)
@@ -349,6 +437,25 @@ private final class Stage {
       """
     _ = try await tab.webView?.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .world(name: PasswordScripts.worldName))
     try await settle(tab)
+  }
+
+  func pauseApp(with tab: WebTab, meanwhile: () -> Void) async throws {
+    let page = (tab.webView?.value(forKey: "_webProcessIdentifier") as? NSNumber)?.int32Value ?? 0
+    try #require(page > 0)
+    session.sceneDidEnterBackground()
+    try #require(kill(page, SIGSTOP) == 0)
+    defer { kill(page, SIGCONT) }
+    meanwhile()
+    try await settle(source)
+  }
+
+  func endProcess(of tab: WebTab) async throws {
+    let view = try #require(tab.webView)
+    let ended = NSSelectorFromString("_killWebContentProcess")
+    let processID = { (view.value(forKey: "_webProcessIdentifier") as? NSNumber)?.int32Value ?? 0 }
+    try #require(view.responds(to: ended) && processID() != 0)
+    view.perform(ended)
+    await until { tab.webView !== view || tab.recovery.awaitsReload }
   }
 
   func settle(_ tab: WebTab) async throws {
