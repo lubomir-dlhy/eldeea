@@ -33,7 +33,7 @@ struct DeckCardMenu: View {
             Button {
               onMove(space)
             } label: {
-              Label(space.name, systemImage: space.symbol ?? "square.stack")
+              Label { Text(space.name) } icon: { space.menuIcon }
             }
           }
         } label: {

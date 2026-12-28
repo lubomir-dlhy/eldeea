@@ -148,6 +148,7 @@ public final class LiveServices {
       setNotifications: { [weak notifications] kind, on in notifications?.set(kind, on: on) }
     )
     sync.onViewChanged = { [weak self] view in
+      self?.deckSource.syncOn = view != nil
       self?.writeWidgets(view)
       if self?.model?.shell.surface == .deck { self?.deck?.deck.refresh() }
     }

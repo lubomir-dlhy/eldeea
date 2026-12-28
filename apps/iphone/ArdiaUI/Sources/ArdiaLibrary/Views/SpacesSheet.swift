@@ -131,13 +131,14 @@ struct SpacesTitle: View {
       Menu {
         Picker("Space", selection: selection) {
           ForEach(pages) { space in
-            Label(space.name, systemImage: space.symbol ?? "square.stack")
+            Label { Text(space.name) } icon: { SpaceIcon.image(space.symbol) }
               .tag(Optional(space.id))
           }
         }
         .pickerStyle(.inline)
       } label: {
         HStack(spacing: Spacing.hairline) {
+          if let icon = current.symbol, !icon.unicodeScalars.allSatisfy(\.isASCII) { Text(icon).font(.headline) }
           Text(current.name)
             .font(.headline)
             .lineLimit(1)
@@ -264,9 +265,15 @@ struct SpacePageView: View {
         }
       } label: {
         HStack(spacing: Spacing.small) {
-          Image(systemName: item.isOpen ? "folder.fill" : "folder")
-            .foregroundStyle(.secondary)
-            .frame(width: min(icon, 40))
+          Group {
+            if item.node.icon != nil {
+              SpaceIcon.image(item.node.icon, fallback: item.isOpen ? "folder.fill" : "folder")
+            } else {
+              Image(systemName: item.isOpen ? "folder.fill" : "folder")
+            }
+          }
+          .foregroundStyle(GroupTint.color(item.node.color) ?? .secondary)
+          .frame(width: min(icon, 40))
           Text(item.node.displayTitle)
             .font(.body)
             .foregroundStyle(.primary)

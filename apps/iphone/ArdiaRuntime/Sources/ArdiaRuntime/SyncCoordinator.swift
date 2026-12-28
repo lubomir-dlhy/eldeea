@@ -333,6 +333,10 @@ public final class SyncCoordinator {
   @discardableResult
   public func cycleNow(deadline: Duration? = nil) async -> Bool {
     guard session != nil else {
+      if pairing != nil, !isStopping {
+        await start()
+        return session != nil && lastCycleSucceeded
+      }
       if pairing == nil, SyncStopping.load(directory: paths.sync)?.pending != nil {
         await retirePending()
       } else {

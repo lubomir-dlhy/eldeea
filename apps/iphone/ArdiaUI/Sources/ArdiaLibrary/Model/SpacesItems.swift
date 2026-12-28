@@ -72,6 +72,8 @@ nonisolated public struct SpaceNode: Identifiable, Hashable, Sendable {
   public var title: String
   public var link: SpaceLink?
   public var children: [SpaceNode]
+  public var icon: String?
+  public var color: String?
 
   public init(link: SpaceLink) {
     self.id = link.id
@@ -80,11 +82,13 @@ nonisolated public struct SpaceNode: Identifiable, Hashable, Sendable {
     self.children = []
   }
 
-  public init(id: String, title: String, children: [SpaceNode]) {
+  public init(id: String, title: String, children: [SpaceNode], icon: String? = nil, color: String? = nil) {
     self.id = id
     self.title = title
     self.link = nil
     self.children = children
+    self.icon = icon
+    self.color = color
   }
 
   public var isGroup: Bool { link == nil }
