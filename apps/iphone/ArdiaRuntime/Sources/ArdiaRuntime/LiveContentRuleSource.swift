@@ -29,6 +29,7 @@ public final class LiveContentRuleSource: ContentRuleSource {
     do {
       rules = try await runtime.contentRules(bundledDir: bundledDirectory?.path(percentEncoded: false), lists: wanted)
     } catch {
+      rules = nil
       return []
     }
     return (rules?.chunks() ?? []).compactMap { ContentRuleListSpec(identifier: $0.identifier, version: $0.version, json: "") }

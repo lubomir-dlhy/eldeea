@@ -212,6 +212,7 @@ public final class LiveSettings: SettingsServices {
   }
 
   var ruleInputs: [CoreFilterList] {
+    guard customLists.isReady else { return [] }
     let selected = Set(selectedLists)
     var inputs = bundledLists.filter(selected.contains).map { CoreFilterList(id: $0, source: .bundled) }
     for entry in customLists.entries where selected.contains(entry.id) {

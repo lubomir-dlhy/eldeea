@@ -60,6 +60,13 @@
     "NSPhotoLibraryAddUsageDescription",
     "NSSpeechRecognitionUsageDescription"
   ],
+  "nativeUsageDescriptions": {
+    "NSCameraUsageDescription": "Eldeea uses the camera to scan the sync code your Mac shows, and for websites that ask to use it.",
+    "NSFaceIDUsageDescription": "Eldeea uses Face ID before filling a password saved on your Mac and to unlock incognito tabs.",
+    "NSMicrophoneUsageDescription": "Eldeea uses the microphone when you search with your voice and for websites that ask to use it.",
+    "NSPhotoLibraryAddUsageDescription": "Eldeea saves images you choose to your photo library.",
+    "NSSpeechRecognitionUsageDescription": "Eldeea turns what you say into a search when you use Voice Search."
+  },
   "refusedInDefaultBrowser": [
     "NSPhotoLibraryUsageDescription",
     "NSLocationAlwaysUsageDescription",
