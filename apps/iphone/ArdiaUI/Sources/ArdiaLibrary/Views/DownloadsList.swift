@@ -123,6 +123,7 @@ struct DownloadRow: View {
           .foregroundStyle(.secondary)
           .frame(minWidth: HitTarget.minimum, minHeight: HitTarget.minimum)
           .buttonStyle(.borderless)
+          .disabled(item.state == .waiting)
       case .failed where !item.canRetry:
         EmptyView()
       case .failed:

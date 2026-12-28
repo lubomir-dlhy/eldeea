@@ -83,7 +83,7 @@ public final class DownloadRecorder: DownloadObserving {
       failure = reason == .cancelled ? nil : reason.detail
       finished = wallClock().unixMilliseconds
     }
-    let source = source.flatMap { source -> String? in
+    let source = (state == .failed || state == .cancelled ? source : nil).flatMap { source -> String? in
       let lower = source.lowercased()
       return (lower.hasPrefix("https://") || lower.hasPrefix("http://")) && source.utf8.count <= 8192 ? source : nil
     }

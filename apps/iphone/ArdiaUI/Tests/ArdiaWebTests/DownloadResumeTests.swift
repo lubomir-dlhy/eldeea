@@ -6,18 +6,23 @@ import WebKit
 @testable import ArdiaWeb
 
 @Suite(.serialized, .timeLimit(.minutes(1))) struct DownloadResumeTests {
-  @Test func `retry asks only for the rest and fills the same file and row`() async throws {
+  static let half = "bytes=\(FileSite.size / 2)-"
+  static let own = Data("a file of my own".utf8)
+
+  @Test func `retry asks only for the rest and fills the same row`() async throws {
     let stage = try await DownloadStage()
     let broken = try await stage.breakOff()
-    #expect(try Data(contentsOf: stage.file).count == FileSite.size / 2)
+    #expect(stage.result().isEmpty)
     stage.view = nil
     #expect(stage.center.retry(broken.id))
     await stage.settle()
-    #expect(stage.site.ranges == [nil, "bytes=\(FileSite.size / 2)-"])
-    #expect(try stage.result() == [FileSite.body(1)])
+    #expect(stage.site.ranges == [nil, Self.half])
+    #expect(stage.result() == ["file.bin": FileSite.body(1)])
     #expect(stage.center.items.map(\.id) == [broken.id])
     #expect(stage.center.items.first?.phase == .finished(stage.file))
-    #expect(!stage.center.retry(broken.id))
+    #expect(stage.center.retry(broken.id))
+    #expect(stage.site.ranges.count == 2)
+    #expect(stage.parts.isEmpty)
   }
 
   @Test(arguments: FileSite.Change.allCases)
@@ -28,102 +33,189 @@ import WebKit
     stage.site.change = change
     #expect(stage.center.retry(broken.id))
     await stage.settle()
-    #expect(try stage.result() == [FileSite.body(change.version)])
+    #expect(stage.result() == ["file.bin": FileSite.body(change.version)])
     #expect(stage.center.items.map(\.id) == [broken.id])
     #expect(stage.center.items.first?.phase == .finished(stage.file))
+    #expect(stage.parts.isEmpty)
   }
 
-  @Test func `a download that breaks again after it was continued starts over`() async throws {
+  @Test(arguments: [false, true])
+  func `a retry that breaks or finds no connection can still continue`(isDown: Bool) async throws {
     let stage = try await DownloadStage()
     let broken = try await stage.breakOff()
-    stage.site.cuts = 1
+    stage.site.isDown = isDown
+    stage.site.cuts = isDown ? 0 : 1
     #expect(stage.center.retry(broken.id))
     await stage.settle()
     #expect(stage.center.items.first?.phase == .failed(.network))
+    #expect(stage.parts.count == 1)
+    stage.site.isDown = false
     #expect(stage.center.retry(broken.id))
     await stage.settle()
-    #expect(stage.site.ranges == [nil, "bytes=\(FileSite.size / 2)-", nil])
-    #expect(try stage.result() == [FileSite.body(1)])
+    #expect(stage.site.ranges.last == Self.half)
+    #expect(stage.result() == ["file.bin": FileSite.body(1)])
   }
 
-  @Test(arguments: [nil, Data(count: 5)])
-  func `a part that was deleted or changed is not continued`(left: Data?) async throws {
+  @Test(arguments: FileSite.Refusal.allCases, [true, false])
+  func `an error or a login page is not taken for the file`(refusal: FileSite.Refusal, canContinue: Bool) async throws {
     let stage = try await DownloadStage()
+    if !canContinue { stage.site.change = .noValidator }
     let broken = try await stage.breakOff()
-    try FileManager.default.removeItem(at: stage.file)
-    try left?.write(to: stage.file)
+    stage.site.refusal = refusal
     #expect(stage.center.retry(broken.id))
     await stage.settle()
-    #expect(stage.site.ranges == [nil, nil])
-    #expect(try Set(stage.result()) == Set([FileSite.body(1), left].compactMap(\.self)))
+    #expect(stage.center.items.map(\.phase) == [.failed(.noFile)])
+    #expect(stage.center.items.map(\.name) == ["file.bin"])
+    #expect(stage.result().isEmpty)
+    #expect(stage.parts.count == (canContinue ? 1 : 0))
+    stage.site.refusal = nil
+    #expect(stage.center.retry(broken.id))
+    await stage.settle()
+    #expect(stage.site.ranges.last == (canContinue ? Self.half : nil))
+    #expect(stage.result() == ["file.bin": FileSite.body(1)])
   }
 
-  @Test func `removing a broken row spares a newer file that took its name`() async throws {
+  @Test func `a web page that was asked for can be loaded again`() async throws {
     let stage = try await DownloadStage()
+    stage.site.type = "text/html"
+    stage.site.change = .noValidator
     let broken = try await stage.breakOff()
-    try FileManager.default.removeItem(at: stage.file)
+    #expect(stage.center.retry(broken.id))
+    await stage.settle()
+    #expect(stage.result().values.map(\.self) == [FileSite.body(1)])
+  }
+
+  @Test(arguments: OwnFile.allCases)
+  func `a file of the same name in Downloads is never touched`(moment: OwnFile) async throws {
+    let stage = try await DownloadStage()
+    if moment == .cancel {
+      stage.site.stalls = true
+      await stage.start()
+      await stage.until { stage.parts.count == 1 }
+      try stage.saveOwnFile()
+      stage.center.cancel(stage.center.items[0].id)
+    } else {
+      let broken = try await stage.breakOff()
+      try stage.saveOwnFile()
+      if moment == .breakAgain { stage.site.cuts = 1 }
+      if moment == .remove { stage.center.forget([broken.id]) } else { #expect(stage.center.retry(broken.id)) }
+      await stage.settle()
+    }
+    #expect(stage.result() == (moment == .retry ? ["file.bin": Self.own, "file 2.bin": FileSite.body(1)] : ["file.bin": Self.own]))
+    if moment == .retry { #expect(stage.center.items.first?.name == "file 2.bin") }
+  }
+
+  @Test func `two files of one name both arrive`() async throws {
+    let stage = try await DownloadStage()
+    await stage.start()
     await stage.start()
     await stage.settle()
-    #expect(stage.center.items.last?.phase == .finished(stage.file))
-    stage.center.forget([broken.id])
-    #expect(try stage.result() == [FileSite.body(1)])
+    #expect(stage.result() == ["file.bin": FileSite.body(1), "file 2.bin": FileSite.body(1)])
+    #expect(Set(stage.center.items.map(\.name)) == ["file.bin", "file 2.bin"])
   }
 
-  @Test func `removing the row or cancelling leaves no part of the file`() async throws {
+  @Test func `cancel and two quick retries load the file once`() async throws {
+    let stage = try await DownloadStage()
+    let broken = try await stage.breakOff()
+    #expect(stage.center.retry(broken.id))
+    stage.center.cancel(broken.id)
+    #expect(stage.center.retry(broken.id))
+    #expect(stage.center.retry(broken.id))
+    await stage.settle()
+    await stage.until { stage.site.open == 0 && stage.parts.isEmpty }
+    #expect(stage.center.items.map(\.phase) == [.finished(stage.file)])
+    #expect(stage.result() == ["file.bin": FileSite.body(1)])
+  }
+
+  @Test func `removing a broken row drops its part and a finished row keeps its file`() async throws {
     let stage = try await DownloadStage()
     let broken = try await stage.breakOff()
     stage.center.forget([broken.id])
-    #expect(try stage.result().isEmpty)
+    #expect(stage.parts.isEmpty)
     #expect(!stage.center.retry(broken.id))
-    let next = try await stage.breakOff()
-    stage.site.holds = true
-    #expect(stage.center.retry(next.id))
-    stage.center.forget([next.id])
-    await stage.until { stage.site.ranges.count == 3 }
-    stage.center.cancel(next.id)
-    #expect(stage.center.items.last?.phase == .failed(.cancelled))
-    #expect(try stage.result().isEmpty)
-  }
-
-  @Test func `a private download keeps nothing once it breaks off`() async throws {
-    let stage = try await DownloadStage()
-    let broken = try await stage.breakOff(isPrivate: true)
-    #expect(broken.source == nil)
-    #expect(try stage.result().isEmpty)
-    #expect(!stage.center.retry(broken.id))
-  }
-
-  @Test func `removing a finished row keeps its file`() async throws {
-    let stage = try await DownloadStage()
-    stage.site.cuts = 0
     await stage.start()
     await stage.settle()
     stage.center.forget(stage.center.items.map(\.id))
-    #expect(try stage.result() == [FileSite.body(1)])
+    #expect(stage.result() == ["file.bin": FileSite.body(1)])
   }
+
+  @Test func `a private download keeps nothing once it breaks off or private browsing ends`() async throws {
+    let stage = try await DownloadStage()
+    let broken = try await stage.breakOff(isPrivate: true)
+    #expect(broken.source == nil)
+    #expect(stage.parts.isEmpty)
+    #expect(!stage.center.retry(broken.id))
+    stage.site.stalls = true
+    await stage.start(isPrivate: true)
+    await stage.until { stage.parts.count == 1 }
+    stage.center.forgetPrivate()
+    await stage.until { stage.site.open == 0 }
+    #expect(stage.parts.isEmpty)
+  }
+
+  @Test func `only the newest broken downloads keep their parts`() async throws {
+    let stage = try await DownloadStage()
+    for _ in 0...DownloadCenter.keptFailures { _ = try await stage.breakOff() }
+    #expect(stage.center.items.count == DownloadCenter.keptFailures)
+    #expect(stage.parts.count == DownloadCenter.keptFailures)
+  }
+
+  @Test func `continuing sends the cookies of the space it came from`() async throws {
+    let stage = try await DownloadStage()
+    let cookie = try #require(HTTPCookie(properties: [.name: "sid", .value: "42", .domain: "127.0.0.1", .path: "/"]))
+    await stage.view?.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
+    let broken = try await stage.breakOff()
+    #expect(stage.center.retry(broken.id))
+    await stage.settle()
+    #expect(stage.site.cookies.last == "sid=42")
+  }
+
+  @Test func `parts left by an earlier launch are cleared`() async throws {
+    let stage = try await DownloadStage()
+    _ = try await stage.breakOff()
+    try stage.saveOwnFile()
+    _ = DownloadCenter(directory: stage.folder, parts: stage.partsFolder)
+    #expect(stage.parts.isEmpty)
+    #expect(stage.result() == ["file.bin": Self.own])
+  }
+}
+
+enum OwnFile: CaseIterable {
+  case cancel
+  case remove
+  case retry
+  case breakAgain
 }
 
 private final class DownloadStage {
   let site: FileSite
   let center: DownloadCenter
   let folder = FileManager.default.temporaryDirectory.appending(path: "ardia-resume-\(UUID().uuidString)", directoryHint: .isDirectory)
+  let partsFolder = URL.cachesDirectory.appending(path: "ardia-parts-\(UUID().uuidString)", directoryHint: .isDirectory)
   var view: WKWebView?
 
   init() async throws {
     site = try await FileSite()
-    center = DownloadCenter(directory: folder)
+    center = DownloadCenter(directory: folder, parts: partsFolder)
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = .nonPersistent()
     view = WKWebView(frame: .zero, configuration: configuration)
   }
 
-  isolated deinit { try? FileManager.default.removeItem(at: folder) }
+  isolated deinit {
+    try? FileManager.default.removeItem(at: folder)
+    try? FileManager.default.removeItem(at: partsFolder)
+  }
 
   var file: URL { folder.appending(path: "file.bin") }
+  var parts: [String] { (try? FileManager.default.contentsOfDirectory(atPath: partsFolder.path(percentEncoded: false))) ?? [] }
 
-  func result() throws -> [Data] {
-    try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).map { try Data(contentsOf: $0) }
+  func result() -> [String: Data] {
+    let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+    return Dictionary(uniqueKeysWithValues: files.map { ($0.lastPathComponent, (try? Data(contentsOf: $0)) ?? Data()) })
   }
+
+  func saveOwnFile() throws { try DownloadResumeTests.own.write(to: file) }
 
   func start(isPrivate: Bool = false) async {
     guard let download = await view?.startDownload(using: URLRequest(url: site.address)) else { return }
@@ -163,13 +255,25 @@ final class FileSite {
     }
   }
 
+  enum Refusal: String, CaseIterable {
+    case forbidden = "403 Forbidden"
+    case missing = "404 Not Found"
+    case broken = "500 Internal Server Error"
+    case loginPage = "200 OK"
+    case loginRedirect = "302 Found"
+  }
+
   static let size = 1 << 20
   var change: Change?
+  var refusal: Refusal?
+  var type = "application/octet-stream"
   var cuts = 0
-  var holds = false
+  var stalls = false
+  var isDown = false
+  private(set) var cookies: [String?] = []
   private(set) var ranges: [String?] = []
   private let listener: NWListener
-  private var held: [NWConnection] = []
+  private var held: [ObjectIdentifier: NWConnection] = [:]
 
   static func body(_ version: Int) -> Data {
     var state = UInt64(version)
@@ -197,6 +301,7 @@ final class FileSite {
 
   isolated deinit { listener.cancel() }
 
+  var open: Int { held.count }
   var address: URL { URL(string: "http://127.0.0.1:\(listener.port!.rawValue)/file")! }
 
   private func read(_ connection: NWConnection) {
@@ -207,8 +312,28 @@ final class FileSite {
         func header(_ name: String) -> String? {
           lines.first { $0.lowercased().hasPrefix(name + ": ") }.map { String($0.dropFirst(name.count + 2)) }
         }
+        guard !self.isDown else { return connection.cancel() }
+        if lines[0].contains("/login") { return self.send("200 OK", type: "text/html", to: connection) }
         self.ranges.append(header("range"))
-        if self.holds { self.held.append(connection) } else { self.answer(connection, range: header("range"), condition: header("if-range")) }
+        self.cookies.append(header("cookie"))
+        if let refusal = self.refusal { return self.send(refusal.rawValue, type: refusal == .forbidden ? "application/xml" : "text/html", to: connection) }
+        self.answer(connection, range: header("range"), condition: header("if-range"))
+      }
+    }
+  }
+
+  private func send(_ status: String, type: String, to connection: NWConnection) {
+    let head = "HTTP/1.1 \(status)\r\nLocation: /login\r\nContent-Type: \(type)\r\nContent-Length: 5\r\nConnection: close\r\n\r\nSorry"
+    connection.send(content: Data(head.utf8), contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in })
+    hold(connection)
+  }
+
+  private func hold(_ connection: NWConnection) {
+    held[ObjectIdentifier(connection)] = connection
+    connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { [weak self] _, _, _, _ in
+      MainActor.assumeIsolated {
+        connection.cancel()
+        self?.held[ObjectIdentifier(connection)] = nil
       }
     }
   }
@@ -222,15 +347,15 @@ final class FileSite {
     let body = Self.body(version)
     let rest = body[start...]
     var head = start > 0 ? "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes \(start)-\(body.count - 1)/\(body.count)\r\n" : "HTTP/1.1 200 OK\r\n"
-    head += "Content-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=file.bin\r\nContent-Length: \(rest.count)\r\n"
+    head += "Content-Type: \(type)\r\nContent-Disposition: attachment; filename=file.bin\r\nContent-Length: \(rest.count)\r\n"
     if change != .noValidator { head += "ETag: \(tag)\r\n" }
     if change != .noRange && change != .noValidator { head += "Accept-Ranges: bytes\r\n" }
-    let isCut = cuts > 0
+    let isCut = cuts > 0 || stalls
     cuts = max(cuts - 1, 0)
-    connection.send(content: Data((head + "Connection: close\r\n\r\n").utf8) + rest.prefix(isCut ? rest.count / 2 : rest.count), completion: .contentProcessed { _ in
-      connection.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in })
+    connection.send(content: Data((head + "Connection: close\r\n\r\n").utf8) + rest.prefix(isCut ? rest.count / 2 : rest.count), completion: .contentProcessed { [stalls] _ in
+      if !stalls { connection.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in }) }
     })
-    held.append(connection)
+    hold(connection)
   }
 }
 #endif

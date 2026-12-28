@@ -218,7 +218,10 @@ struct AdapterRuleTests {
     item.phase = .running
     let running = try #require(recorder.record(for: item))
     _ = try await client.downloads.put(record: running)
+    #expect(running.sourceUrl == "")
     #expect(try await library.downloads().map(\.state) == [.running])
+    item.phase = .finished(URL(filePath: "/tmp/a.zip"))
+    #expect(recorder.record(for: item)?.sourceUrl == "")
     try await library.removeDownloads(ids: [failed.id])
     #expect(forgotten == [failed.id])
     await runtime.close()
