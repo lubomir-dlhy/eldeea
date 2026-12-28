@@ -42,7 +42,7 @@ public final class SyncCoordinator {
   @ObservationIgnored var session: SyncClient?
   @ObservationIgnored private var folder: CoordinatedSyncFolder?
   @ObservationIgnored private var pendingEntropy: Data?
-  @ObservationIgnored private var cycleTask: Task<Void, Never>?
+  @ObservationIgnored private var cycleTask: Task<Bool, Never>?
   @ObservationIgnored private var cycleAgain = false
   @ObservationIgnored private var lastCycleSucceeded = false
   @ObservationIgnored private var starting: Task<Void, Never>?
@@ -342,30 +342,29 @@ public final class SyncCoordinator {
     }
     if let running = cycleTask {
       cycleAgain = true
-      await running.value
-      return lastCycleSucceeded
+      return await running.value
     }
     let task = Task { [weak self] in
-      guard let self else { return }
+      guard let self else { return false }
       repeat {
         self.cycleAgain = false
         await self.runCycle(deadline: deadline)
       } while self.cycleAgain && !Task.isCancelled
+      self.cycleTask = nil
+      return self.lastCycleSucceeded
     }
     cycleTask = task
-    await task.value
-    cycleTask = nil
-    return lastCycleSucceeded
+    return await task.value
   }
 
   private func retryWhenFilesArrive(_ cycle: SyncCycle, took: Duration) {
     guard foregroundTimer != nil, !isStopping, !Task.isCancelled,
-      let delay = arrivals.delay(pending: cycle.pending, changed: cycle.changed, cycleTook: took)
+      let delay = arrivals.delay(pending: cycle.pending, cycleTook: took)
     else { return }
     arrivalRetry = Task { [weak self, arrivalSleep] in
       try? await arrivalSleep(delay)
       guard let self, !Task.isCancelled else { return }
-      self.arrivals.retried()
+      self.arrivals.retried(after: delay)
       await self.cycleNow()
     }
   }

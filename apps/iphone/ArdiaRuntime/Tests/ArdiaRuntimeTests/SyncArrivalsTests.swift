@@ -5,9 +5,9 @@ import Testing
 
 @Suite("Sync arrivals")
 struct SyncArrivalsTests {
-  static func retry(_ arrivals: inout SyncArrivals, pending: UInt64, changed: UInt64 = 0) -> Duration? {
-    let delay = arrivals.delay(pending: pending, changed: changed, cycleTook: .zero)
-    if delay != nil { arrivals.retried() }
+  static func retry(_ arrivals: inout SyncArrivals, pending: UInt64) -> Duration? {
+    let delay = arrivals.delay(pending: pending, cycleTook: .zero)
+    if let delay { arrivals.retried(after: delay) }
     return delay
   }
 
@@ -20,39 +20,46 @@ struct SyncArrivalsTests {
   @Test func nothingPendingNeedsNoRetry() {
     var arrivals = SyncArrivals()
     #expect(Self.retry(&arrivals, pending: 0) == nil)
-    #expect(Self.retry(&arrivals, pending: 0, changed: 9) == nil)
+    #expect(Self.retry(&arrivals, pending: 0) == nil)
   }
 
   @Test func filesThatNeverArriveCostAFixedNumberOfCycles() {
     var arrivals = SyncArrivals()
     #expect(SyncArrivals.delays.map { _ in Self.retry(&arrivals, pending: 3) } == SyncArrivals.delays)
     #expect((0..<50).allSatisfy { _ in Self.retry(&arrivals, pending: 3) == nil })
-    #expect((0..<50).allSatisfy { _ in Self.retry(&arrivals, pending: 3, changed: 5) == nil })
-    #expect(Self.retry(&arrivals, pending: 4) == nil)
   }
 
-  @Test func anArrivedFileStartsOver() {
+  @Test func anArrivedOrANewFileStartsOver() {
     var fewer = Self.usedUp(pending: 3)
-    #expect(Self.retry(&fewer, pending: 2) == .seconds(2))
-    var nextRound = Self.usedUp(pending: 2)
-    #expect(Self.retry(&nextRound, pending: 40, changed: 1) == .seconds(2))
+    #expect(Self.retry(&fewer, pending: 2) == .milliseconds(6200))
+    var more = Self.usedUp(pending: 1)
+    #expect(Self.retry(&more, pending: 6) == .milliseconds(6200))
     var later = Self.usedUp(pending: 2)
-    #expect(Self.retry(&later, pending: 0, changed: 1) == nil)
+    #expect(Self.retry(&later, pending: 0) == nil)
     #expect(Self.retry(&later, pending: 1) == .seconds(2))
+  }
+
+  @Test func aCountThatKeepsChangingEndsUpAtTheTimersPace() {
+    var arrivals = SyncArrivals()
+    var retries = 0
+    while let delay = Self.retry(&arrivals, pending: retries.isMultiple(of: 2) ? 1 : 2), delay < SyncCoordinator.foregroundInterval, retries < 1000 {
+      retries += 1
+    }
+    #expect(retries == 46)
   }
 
   @Test func onlyARetryUsesUpADelay() {
     var arrivals = SyncArrivals()
-    #expect(arrivals.delay(pending: 1, changed: 0, cycleTook: .zero) == .seconds(2))
-    #expect(arrivals.delay(pending: 1, changed: 0, cycleTook: .zero) == .seconds(2))
-    arrivals.retried()
-    #expect(arrivals.delay(pending: 1, changed: 0, cycleTook: .zero) == .seconds(4))
+    #expect(arrivals.delay(pending: 1, cycleTook: .zero) == .seconds(2))
+    #expect(arrivals.delay(pending: 1, cycleTook: .zero) == .seconds(2))
+    arrivals.retried(after: .seconds(2))
+    #expect(arrivals.delay(pending: 1, cycleTook: .zero) == .seconds(4))
   }
 
   @Test func slowCyclesRestLonger() {
     var arrivals = SyncArrivals()
-    #expect(arrivals.delay(pending: 1, changed: 0, cycleTook: .seconds(3)) == .seconds(30))
-    #expect(arrivals.delay(pending: 1, changed: 0, cycleTook: .milliseconds(10)) == .seconds(2))
+    #expect(arrivals.delay(pending: 1, cycleTook: .seconds(3)) == .seconds(30))
+    #expect(arrivals.delay(pending: 1, cycleTook: .milliseconds(10)) == .seconds(2))
   }
 }
 
@@ -70,6 +77,8 @@ struct SyncArrivalRetryTests {
     }
 
     func open() { opening.yield() }
+
+    nonisolated func pass(_ delay: Duration) { ask.yield(delay) }
 
     nonisolated func sleep(_ delay: Duration) async throws {
       ask.yield(delay)
@@ -146,6 +155,19 @@ struct SyncArrivalRetryTests {
     #expect(sync.pending == 1)
     #expect(sync.arrivalRetry == nil)
     await sync.cycleNow()
+    #expect(sync.arrivalRetry == nil)
+    sync.sceneEnteredBackground()
+  }
+
+  @Test func aRetryRightAfterACycleIsNotLost() async throws {
+    let (sync, _, _) = try await waiting()
+    var asked = gate.asked.makeAsyncIterator()
+    sync.arrivalSleep = { [gate] in gate.pass($0) }
+    sync.sceneBecameActive()
+    for _ in SyncArrivals.delays { #expect(await asked.next() != nil) }
+    await sync.arrivalRetry?.value
+    #expect(await sync.cycleNow())
+    #expect(sync.pending == 1)
     #expect(sync.arrivalRetry == nil)
     sync.sceneEnteredBackground()
   }
