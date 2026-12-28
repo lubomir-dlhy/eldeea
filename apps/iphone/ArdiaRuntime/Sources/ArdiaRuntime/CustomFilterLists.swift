@@ -64,7 +64,8 @@ public final class CustomFilterLists {
   @ObservationIgnored private let legacyDirectory: URL?
   @ObservationIgnored private let defaults: UserDefaults
   @ObservationIgnored private let download: @Sendable (URL) async throws -> Data
-  @ObservationIgnored private var loaded = false
+  @ObservationIgnored private(set) var isReady = false
+  @ObservationIgnored private var reading: Task<Void, Never>?
 
   init(
     directory: URL?,
@@ -96,14 +97,19 @@ public final class CustomFilterLists {
   var ids: [String] { entries.map(\.id) }
 
   func load() async {
-    guard !loaded else { return }
-    loaded = true
+    let reading = reading ?? Task { await readFiles() }
+    self.reading = reading
+    await reading.value
+  }
+
+  private func readFiles() async {
     let entries = entries
     let read = await Self.read(entries.map(\.id), directory: directory, legacy: legacyDirectory)
     for (id, file) in read {
       ruleTexts[id] = file.text
       updated[id] = file.modified
     }
+    isReady = true
   }
 
   func add(_ address: String, known: Set<String>) async -> Result<String, FilterListRefusal> {
