@@ -6,12 +6,14 @@ use ardia_sync_merge::{Listing, Millis};
 use parking_lot::Mutex;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     pub max_file_bytes: u64,
     pub max_read_bytes: u64,
     pub reads_at_once: usize,
+    pub slow_read: Duration,
 }
 
 impl Default for Limits {
@@ -20,6 +22,7 @@ impl Default for Limits {
             max_file_bytes: 64 * 1024 * 1024,
             max_read_bytes: 96 * 1024 * 1024,
             reads_at_once: 8,
+            slow_read: Duration::from_millis(20),
         }
     }
 }
@@ -36,7 +39,8 @@ pub enum VaultError {
     Folder(#[from] FolderError),
 }
 
-const FEWEST_READ_TOGETHER: usize = 4;
+const SLOW_READS_BEFORE_WIDENING: usize = 3;
+const FIRST_READ_TOGETHER: usize = 4;
 const LARGEST_READ_TOGETHER: u64 = 512 * 1024;
 
 struct ReadAhead {
@@ -117,9 +121,10 @@ impl Vault<'_> {
         scope_tag: &str,
         entries: &[FolderEntry],
         known: &HashSet<&str>,
+        budget: u64,
     ) -> HashMap<String, ReadAhead> {
         let largest = self.limits.max_file_bytes.min(LARGEST_READ_TOGETHER);
-        let mut room = self.limits.max_read_bytes;
+        let mut room = budget;
         let mut wanted: Vec<(&str, String)> = Vec::new();
         for entry in entries.iter().filter(|e| !e.directory && e.downloaded) {
             if let Name::File(id) = classify(&entry.name)
@@ -133,39 +138,49 @@ impl Vault<'_> {
             }
         }
         let done = Mutex::new(HashMap::new());
-        let readers = self.limits.reads_at_once.min(wanted.len());
-        if readers < 2 || wanted.len() < FEWEST_READ_TOGETHER {
+        if self.limits.reads_at_once < 2 || wanted.len() < 2 {
             return done.into_inner();
         }
-        let next = AtomicUsize::new(0);
         let bytes = AtomicU64::new(0);
         let stopped = AtomicBool::new(false);
-        let reader = || {
-            while !stopped.load(Ordering::Relaxed)
-                && bytes.load(Ordering::Relaxed) < self.limits.max_read_bytes
-                && !self.cancel.is_cancelled()
-                && let Some((name, id)) = wanted.get(next.fetch_add(1, Ordering::Relaxed))
-            {
-                let path = format!("{directory}/{name}");
-                let read = self.read_file(&path, scope_tag, id, largest);
-                bytes.fetch_add(read.bytes, Ordering::Relaxed);
-                match read.plain {
-                    Err(FolderError::TooLarge) => continue,
-                    Err(FolderError::TimedOut) => stopped.store(true, Ordering::Relaxed),
-                    _ => {}
+        let read_together = |group: &[(&str, String)], width: usize| {
+            let next = AtomicUsize::new(0);
+            let reader = || {
+                while !stopped.load(Ordering::Relaxed)
+                    && bytes.load(Ordering::Relaxed) < budget
+                    && !self.cancel.is_cancelled()
+                    && let Some((name, id)) = group.get(next.fetch_add(1, Ordering::Relaxed))
+                {
+                    let path = format!("{directory}/{name}");
+                    let read = self.read_file(&path, scope_tag, id, largest);
+                    bytes.fetch_add(read.bytes, Ordering::Relaxed);
+                    match read.plain {
+                        Ok(Some(_)) => {
+                            done.lock().insert(id.clone(), read);
+                        }
+                        Err(FolderError::TimedOut | FolderError::Io(_)) => {
+                            stopped.store(true, Ordering::Relaxed);
+                        }
+                        _ => {}
+                    }
                 }
-                done.lock().insert(id.clone(), read);
-            }
+            };
+            std::thread::scope(|threads| {
+                for _ in 1..width.min(group.len()) {
+                    let named = std::thread::Builder::new().name("ardia-sync-read".to_owned());
+                    if named.spawn_scoped(threads, reader).is_err() {
+                        break;
+                    }
+                }
+                reader();
+            });
         };
-        std::thread::scope(|threads| {
-            for _ in 1..readers {
-                let named = std::thread::Builder::new().name("ardia-sync-read".to_owned());
-                if named.spawn_scoped(threads, reader).is_err() {
-                    break;
-                }
-            }
-            reader();
-        });
+        let (first, rest) = wanted.split_at(wanted.len().min(FIRST_READ_TOGETHER));
+        read_together(first, self.limits.reads_at_once.min(FIRST_READ_TOGETHER));
+        let all_succeeded = done.lock().len() == first.len();
+        if all_succeeded {
+            read_together(rest, self.limits.reads_at_once);
+        }
         done.into_inner()
     }
 
@@ -180,11 +195,12 @@ impl Vault<'_> {
         };
         entries.sort_by(|a, b| a.name.cmp(&b.name));
         let known: HashSet<&str> = known.iter().map(String::as_str).collect();
-        let mut ahead = self.read_ahead(&directory, &scope_tag, &entries, &known);
+        let mut ahead = None;
+        let mut slow_reads = 0;
         let mut present: HashSet<String> = HashSet::new();
         let mut budget = self.limits.max_read_bytes;
         let listing = &mut out.listing;
-        for entry in entries.iter().filter(|e| !e.directory) {
+        for (at, entry) in entries.iter().enumerate().filter(|(_, e)| !e.directory) {
             match classify(&entry.name) {
                 Name::Pending(id) => {
                     if !present.insert(id.clone()) {
@@ -219,18 +235,33 @@ impl Vault<'_> {
                         listing.pending.push(id);
                         continue;
                     }
-                    let read = match ahead.remove(&id) {
+                    if ahead.is_none() && slow_reads == SLOW_READS_BEFORE_WIDENING {
+                        let rest = entries.get(at..).unwrap_or_default();
+                        ahead = Some(self.read_ahead(&directory, &scope_tag, rest, &known, budget));
+                    }
+                    let read = match ahead.as_mut().and_then(|ahead| ahead.remove(&id)) {
                         Some(read) => read,
                         None if self.cancel.is_cancelled() => {
-                            return Ok(out.cut_off(ahead));
+                            return Ok(out.cut_off(ahead.unwrap_or_default()));
                         }
-                        None => self.read_file(&path, &scope_tag, &id, self.limits.max_file_bytes),
+                        None => {
+                            let started = Instant::now();
+                            let most = self.limits.max_file_bytes;
+                            let read = self.read_file(&path, &scope_tag, &id, most);
+                            let slow = started.elapsed() >= self.limits.slow_read;
+                            slow_reads = if slow && read.plain.is_ok() {
+                                slow_reads + 1
+                            } else {
+                                0
+                            };
+                            read
+                        }
                     };
                     budget = budget.saturating_sub(read.bytes);
                     match read.plain {
                         Ok(Some(plain)) => listing.files.push((id, plain)),
                         Err(FolderError::TimedOut) => {
-                            return Ok(out.cut_off(ahead));
+                            return Ok(out.cut_off(ahead.unwrap_or_default()));
                         }
                         Err(FolderError::Missing) => {}
                         Ok(None) | Err(_) => listing.damaged.push((id, age())),
