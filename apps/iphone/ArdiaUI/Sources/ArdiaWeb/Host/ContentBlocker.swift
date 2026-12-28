@@ -6,6 +6,7 @@ public final class ContentBlocker {
   public var source: any ContentRuleSource
   private var compiled: [String: WKContentRuleList] = [:]
   private var current: [ContentRuleListSpec] = []
+  private var latest = 0
   private var installedOn: [ObjectIdentifier: (controller: WKUserContentController, enabled: Bool)] = [:]
 
   public init(source: any ContentRuleSource = NoContentRules()) {
@@ -13,6 +14,8 @@ public final class ContentBlocker {
   }
 
   public func refresh(isPrivate: Bool) async {
+    latest += 1
+    let turn = latest
     let specs = await source.ruleLists(isPrivate: isPrivate)
     guard let store = WKContentRuleListStore.default() else { return }
     var lists: [String: WKContentRuleList] = [:]
@@ -28,15 +31,16 @@ public final class ContentBlocker {
         lists[spec.storeIdentifier] = made
       }
     }
-    if let prefix = source.storePrefix, !prefix.isEmpty, let stored = await store.availableIdentifiers() {
-      for stale in stored where stale.hasPrefix(prefix) && lists[stale] == nil {
-        try? await store.removeContentRuleList(forIdentifier: stale)
-      }
-    }
+    guard turn == latest else { return }
     compiled = lists
     current = specs.filter { lists[$0.storeIdentifier] != nil }
     for entry in installedOn.values {
       apply(to: entry.controller, enabled: entry.enabled)
+    }
+    if let prefix = source.storePrefix, !prefix.isEmpty, let stored = await store.availableIdentifiers() {
+      for stale in stored where turn == latest && stale.hasPrefix(prefix) && lists[stale] == nil {
+        try? await store.removeContentRuleList(forIdentifier: stale)
+      }
     }
   }
 
