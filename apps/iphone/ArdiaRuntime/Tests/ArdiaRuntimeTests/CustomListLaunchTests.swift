@@ -188,4 +188,21 @@ struct CustomListLaunchTests {
     await next.runtime.close()
     await tearDown()
   }
+
+  @Test("A failed build keeps the compiled lists in the store")
+  func failedBuild() async throws {
+    let (runtime, _) = await scratch.openRuntime()
+    var text = "||ads.example^\n"
+    let rules = LiveContentRuleSource(
+      runtime: runtime, bundledDirectory: nil, lists: { [CoreFilterList(id: "custom", source: .filters(text: text))] }, exemptHosts: { [] })
+    let blocker = ContentBlocker(source: rules)
+    await blocker.refresh(isPrivate: false)
+    let compiled = await stored()
+    #expect(compiled.count == 1)
+    await runtime.close()
+    text = "||other.example^\n"
+    await blocker.refresh(isPrivate: false)
+    #expect(await stored() == compiled)
+    await tearDown()
+  }
 }
