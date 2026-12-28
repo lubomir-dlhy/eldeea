@@ -6,12 +6,6 @@ import FoundationModels
   func summarize(_ content: ReadableContent, onPartial: @escaping @MainActor (String) -> Void) async -> PageSummaryResult?
 }
 
-extension PageSummarizing {
-  public func availability() -> SummaryUnavailable? {
-    isEnabled ? nil : .turnedOff
-  }
-}
-
 public final class OnDeviceSummarizer: PageSummarizing {
   public static let enabledKey = "pageSummaries.enabled"
   static let responseTokens = 320
