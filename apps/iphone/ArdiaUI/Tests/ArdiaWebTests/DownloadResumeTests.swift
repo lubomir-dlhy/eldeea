@@ -227,6 +227,8 @@ import WebKit
     let stage = try await DownloadStage()
     let cookie = try #require(HTTPCookie(properties: [.name: "sid", .value: "42", .domain: "127.0.0.1", .path: "/"]))
     await stage.view?.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
+    stage.view?.load(URLRequest(url: stage.site.address.deletingLastPathComponent().appending(path: "login")))
+    await stage.until { stage.view?.isLoading == false }
     let broken = try await stage.breakOff()
     #expect(stage.center.retry(broken.id))
     await stage.settle()
