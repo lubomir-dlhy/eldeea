@@ -97,7 +97,7 @@ public final class WebTab: NSObject {
     state.isLive = true
     stopWaitingToBeShown()
     guard let view = ensureWebView(), restoring == nil else { return }
-    guard !startPending(in: view) else { return }
+    guard !startPending(in: view) else { return recovery.reloadStarted() }
     if recovery.pageShown() == .reload { restartAfterProcessEnded(in: view) }
     session?.retryIfBackOnline(self)
   }
@@ -276,9 +276,9 @@ public final class WebTab: NSObject {
     guard let webView else { return }
     saveState()
     captureSnapshot()
-    if webView.url != nil {
+    if webView.url != nil || isAtCurrentItem(webView) {
       pendingState = webView.interactionState as? Data
-      pendingURL = webView.url
+      pendingURL = webView.url ?? state.url
     } else if pendingURL == nil {
       pendingURL = state.url
     }
@@ -636,9 +636,16 @@ public final class WebTab: NSObject {
     recovery.reloadStarted()
     if view.url != nil {
       view.reload()
+    } else if isAtCurrentItem(view), let current = view.backForwardList.currentItem {
+      pendingTransition = .restored
+      view.go(to: current)
     } else if let url = state.url {
       view.load(URLRequest(url: url))
     }
+  }
+
+  private func isAtCurrentItem(_ view: WKWebView) -> Bool {
+    view.backForwardList.currentItem?.url == state.url
   }
 
   private func scheduleSnapshot() {
@@ -685,6 +692,11 @@ extension WebTab: WKNavigationDelegate {
     guard webView === self.webView else { return (.cancel, preferences) }
     let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
     if state.isZapping, isMainFrame || navigationAction.navigationType != .other { return (.cancel, preferences) }
+    if isMainFrame, pendingTransition == .restored, navigationAction.navigationType == .formResubmitted, let url = navigationAction.request.url {
+      pendingTransition = .other
+      webView.load(URLRequest(url: url))
+      return (.cancel, preferences)
+    }
     if isMainFrame, pendingTransition != .typed || navigationAction.navigationType != .other {
       pendingTransition = Self.transition(for: navigationAction.navigationType, previous: pendingTransition)
     }
@@ -817,6 +829,7 @@ extension WebTab: WKNavigationDelegate {
     guard webView === self.webView else { return }
     resumeShownWaiters()
     state.cancelRequests()
+    if state.zap != nil { state.zap = nil }
     switch recovery.processEnded(shown: state.isLive, at: ProcessInfo.processInfo.systemUptime) {
     case .reload: restartAfterProcessEnded(in: webView)
     case .showFailure: state.failure = .crashed
