@@ -61,7 +61,7 @@ import Testing
     #expect(SettingsCopy.passwordsFillFooter == "Only in Eldeea, including private tabs. Requires Face ID or your passcode.")
     #expect(SettingsCopy.offerToSaveFooter(neverSaved: 0) == "Saved passwords sync to your Mac. No prompts in private tabs.")
     #expect(SettingsCopy.offerToSaveFooter(neverSaved: 1) == "Saved passwords sync to your Mac. No prompts in private tabs. 1 site is never offered.")
-    #expect(SettingsCopy.offerToSaveFooter(neverSaved: 1200) == "Saved passwords sync to your Mac. No prompts in private tabs. 1,200 sites are never offered.")
+    #expect(SettingsCopy.offerToSaveFooter(neverSaved: 1200) == "Saved passwords sync to your Mac. No prompts in private tabs. \(1200.formatted()) sites are never offered.")
   }
 
   @Test func filterCountsOnlyEnabledLists() {
@@ -70,8 +70,8 @@ import Testing
       FilterListRow(id: "b", title: "B", group: "Ads", isOn: false, rules: 50),
       FilterListRow(id: "c", title: "C", group: "Privacy", isOn: true, rules: 1),
     ]
-    #expect(SettingsCopy.filterSummary(lists) == "2 lists · 1,001 rules")
-    #expect(SettingsCopy.filterSummary([lists[0]]) == "1 list · 1,000 rules")
+    #expect(SettingsCopy.filterSummary(lists) == "2 lists · \(1001.formatted()) rules")
+    #expect(SettingsCopy.filterSummary([lists[0]]) == "1 list · \(1000.formatted()) rules")
     #expect(SettingsCopy.trustedValue([]) == "None")
     #expect(SettingsCopy.trustedValue(["a.com", "b.com"]) == "2")
     #expect(SettingsCopy.myFiltersValue("! comment\n||ads.example.com^\n\nexample.com##.x") == "2")
