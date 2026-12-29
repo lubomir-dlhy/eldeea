@@ -4,7 +4,7 @@ export const LIVE_FETCH_TIMEOUT_MS = 4000;
 export const LIVE_REFRESH_MS = 10 * 60 * 1000;
 
 interface ListElement {
-  hidden: boolean;
+  hidden: HTMLElement["hidden"];
   replaceChildren(...nodes: unknown[]): void;
 }
 interface DocumentLike {
@@ -13,7 +13,7 @@ interface DocumentLike {
   addEventListener?(type: "visibilitychange", listener: () => void): void;
 }
 
-export function renderDonors(list: ListElement, empty: { hidden: boolean }, donors: readonly Donor[], doc: DocumentLike) {
+export function renderDonors(list: ListElement, empty: { hidden: HTMLElement["hidden"] }, donors: readonly Donor[], doc: DocumentLike) {
   list.replaceChildren(
     ...donors.map((donor) => {
       const item = doc.createElement("li");
@@ -51,7 +51,7 @@ export function mountLiveDonors({
 }: {
   page: PageEvents;
   list: ListElement;
-  empty: { hidden: boolean };
+  empty: { hidden: HTMLElement["hidden"] };
   url: string;
   doc: DocumentLike;
   fetchImpl?: typeof fetch;

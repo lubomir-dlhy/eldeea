@@ -11,14 +11,14 @@
     "test": "node --no-warnings --test \"test/*.test.ts\""
   },
   "dependencies": {
-    "better-auth": "1.7.30",
-    "elysia": "1.4.32",
+    "better-auth": "1.7.31",
+    "elysia": "1.4.34",
     "pg": "8.23.1",
-    "srvx": "1.0.6"
+    "srvx": "1.0.11"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.5.17",
-    "@types/node": "26.6.5",
+    "@electric-sql/pglite": "0.6.3",
+    "@types/node": "26.6.12",
     "@types/pg": "8.23.1"
   }
 }

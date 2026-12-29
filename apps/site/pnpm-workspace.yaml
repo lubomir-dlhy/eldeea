@@ -3,4 +3,4 @@ packages:
 allowBuilds:
   esbuild: true
 patchedDependencies:
-  web-vitals@6.2.2: patches/web-vitals@6.2.2.patch
+  web-vitals@6.2.3: patches/web-vitals@6.2.3.patch

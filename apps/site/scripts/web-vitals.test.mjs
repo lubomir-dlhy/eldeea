@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 test("LCP attribution finds the last matching resource in either buffer without findLast", async () => {
   const observers = new Map();
-  const resources = [{ name: "fallback" }, { name: "fallback" }, { name: "other" }];
+  const resources = [{ name: "fallback", startTime: 1 }, { name: "fallback", startTime: 2 }, { name: "other", startTime: 3 }];
   const target = new EventTarget();
   globalThis.document = { visibilityState: "visible" };
   globalThis.addEventListener = target.addEventListener.bind(target);
@@ -20,7 +20,7 @@ test("LCP attribution finds the last matching resource in either buffer without 
   const { onLCP } = await import("web-vitals/attribution");
   const reports = [];
   onLCP((metric) => reports.push(metric.attribution.lcpResourceEntry), { reportAllChanges: true });
-  const buffered = [{ name: "image" }, { name: "image" }, { name: "other" }];
+  const buffered = [{ name: "image", startTime: 1 }, { name: "image", startTime: 2 }, { name: "other", startTime: 3 }];
   observers.get("resource")(buffered);
   const original = Object.getOwnPropertyDescriptor(Array.prototype, "findLast");
   const at = Object.getOwnPropertyDescriptor(Array.prototype, "at");

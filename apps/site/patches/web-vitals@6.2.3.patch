@@ -12,7 +12,7 @@ index 81032edc10c87c7f17cd9df9acd3176f7c525fdf..739250abc318a525617a9acf44d7539d
                      const responseStart = navigationEntry.responseStart;
                      const activationStart = navigationEntry.activationStart || 0;
 diff --git a/dist/modules/attribution/onINP.js b/dist/modules/attribution/onINP.js
-index 279b8b44503fc697078b3fac76bbda2cf2c9c5a6..ddb2d5161fabff8179d019f4a5f10c045c20b2eb 100644
+index ffaefb375215946b41eb3be64ae1692463d2dc05..966d5b77fe620f96dd9193d3e38245d09c502eda 100644
 --- a/dist/modules/attribution/onINP.js
 +++ b/dist/modules/attribution/onINP.js
 @@ -286,7 +286,7 @@ export const onINP = (onReport, opts = {}) => {
@@ -25,28 +25,30 @@ index 279b8b44503fc697078b3fac76bbda2cf2c9c5a6..ddb2d5161fabff8179d019f4a5f10c04
              ? lastLoAF.startTime + lastLoAF.duration
              : 0;
 diff --git a/dist/modules/attribution/onLCP.js b/dist/modules/attribution/onLCP.js
-index a01458870c5ed48def2f84566732e8f401010ccd..4e05e551866c4940d4b38b9c1bc619a80b26a54d 100644
+index 23860866947b6cbc17d79631c4b17779b58d6df8..1c7650eb0a7b84ad870f40703069db8aca5653bc 100644
 --- a/dist/modules/attribution/onLCP.js
 +++ b/dist/modules/attribution/onLCP.js
-@@ -86,15 +86,14 @@ export const onLCP = (onReport, opts = {}) => {
+@@ -86,7 +86,7 @@ export const onLCP = (onReport, opts = {}) => {
          };
          if (metric.entries.length) {
              // The `metric.entries.length` check ensures there will be an entry.
 -            const lcpEntry = metric.entries.at(-1);
--            // Get the Resource Timing entry checking the local buffer first
--            // Use findLast to get the latest entry in case a resource is requested
--            // multiple times (can particularly affect soft nav page views).
 +            const lcpEntry = metric.entries[metric.entries.length - 1];
+             // Get the Resource Timing entry checking the local buffer first
+             // Use findLast to get the latest entry in case a resource is requested
+             // multiple times (can particularly affect soft nav page views), but
+@@ -95,9 +95,13 @@ export const onLCP = (onReport, opts = {}) => {
+             // checked, so media that keeps downloading past LCP still matches.
+             const isLCPResource = (e) => e.name === lcpEntry.url &&
+                 (e.requestStart || e.startTime) <= lcpEntry.startTime;
 +            const lastResource = (entries) => {
 +                for (let i = entries.length - 1; i >= 0; i--) {
-+                    if (entries[i].name === lcpEntry.url) return entries[i];
++                    if (isLCPResource(entries[i])) return entries[i];
 +                }
 +            };
              const lcpResourceEntry = lcpEntry.url &&
--                (resourceBuffer.findLast((e) => e.name === lcpEntry.url) ||
--                    performance
--                        .getEntriesByType('resource')
--                        .findLast((e) => e.name === lcpEntry.url));
+-                (resourceBuffer.findLast(isLCPResource) ||
+-                    performance.getEntriesByType('resource').findLast(isLCPResource));
 +                (lastResource(resourceBuffer) || lastResource(performance.getEntriesByType('resource')));
              attribution.target = lcpTargetMap.get(lcpEntry);
              attribution.lcpEntry = lcpEntry;
@@ -78,7 +80,7 @@ index 060b50a1107f8cbd732439b894e57918a87c1f1a..c12095e001d539a213987057b7785c0e
          // and less than 5 seconds after the first entry in the session,
          // include the entry in the current session. Otherwise, start a new
 diff --git a/package.json b/package.json
-index 05ad843e2a580450a942f0f73708812a7ac3d1f3..89e9e0dfbaca662d3568b28b03f8fc67e41c04ff 100644
+index 8ccdcb206d8e999d3ff093ed3ee4e047e5145d50..c1340137c26c3e6aec50c957a5271419152ffddd 100644
 --- a/package.json
 +++ b/package.json
 @@ -19,7 +19,7 @@
