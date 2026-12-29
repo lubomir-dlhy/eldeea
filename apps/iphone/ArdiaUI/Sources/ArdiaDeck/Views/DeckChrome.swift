@@ -16,7 +16,6 @@ struct DeckChrome: View {
 
   var body: some View {
     let side = geometry.insets.sideInset(safeSide: geometry.safeSide)
-    let keyboard = geometry.keyboardBottom
     VStack(spacing: 0) {
       DeckHeaderRow(deck: deck, onIncognito: onIncognito)
         .frame(height: HitTarget.minimum)
@@ -30,7 +29,7 @@ struct DeckChrome: View {
       }
       DeckBottomBar(deck: deck, gap: geometry.insets.gap, onIncognito: onIncognito, onNewTab: onNewTab)
         .opacity(barOpacity)
-        .padding(.bottom, keyboard > 0 ? keyboard + geometry.insets.gap : geometry.insets.bottom)
+        .padding(.bottom, geometry.insets.bottom)
     }
     .padding(.horizontal, side)
     .frame(width: geometry.width, height: geometry.height, alignment: .top)

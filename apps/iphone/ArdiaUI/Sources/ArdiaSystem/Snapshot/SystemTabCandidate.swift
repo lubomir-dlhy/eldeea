@@ -16,11 +16,12 @@ public nonisolated struct SystemTabCandidate: Hashable, Sendable {
   }
 
   public static func recentTabs(_ candidates: [SystemTabCandidate]) -> [SystemTab] {
-    let shown = candidates
-      .filter { !$0.isPrivate }
-      .sorted { $0.lastActiveMs > $1.lastActiveMs }
-      .compactMap { SystemTab(title: $0.title, url: $0.url, tabID: $0.id).sanitized() }
-      .filter { $0.tabID != nil }
-    return Array(shown.prefix(SystemSnapshot.recentTabLimit))
+    var shown: [SystemTab] = []
+    for candidate in candidates.filter({ !$0.isPrivate }).sorted(by: { $0.lastActiveMs > $1.lastActiveMs }) {
+      guard let tab = SystemTab(title: candidate.title, url: candidate.url, tabID: candidate.id).sanitized(), tab.tabID != nil else { continue }
+      shown.append(tab)
+      if shown.count == SystemSnapshot.recentTabLimit { break }
+    }
+    return shown
   }
 }

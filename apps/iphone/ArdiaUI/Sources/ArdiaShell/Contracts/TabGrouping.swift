@@ -32,11 +32,16 @@ nonisolated public struct TabGroupSlot: Hashable, Sendable {
 nonisolated public enum TabGroupLayout {
   public static func scoped(_ groups: [TabGroupEntry], to tabIDs: [String]) -> [TabGroupEntry] {
     let shown = Set(tabIDs)
-    return groups.compactMap { group in
-      var scoped = group
-      scoped.tabIDs = tabIDs.filter { group.tabIDs.contains($0) && shown.contains($0) }
-      return scoped.tabIDs.isEmpty ? nil : scoped
+    var holders: [String: [Int]] = [:]
+    var scoped = groups
+    for (at, group) in groups.enumerated() {
+      scoped[at].tabIDs = []
+      for id in group.tabIDs where shown.contains(id) && holders[id]?.last != at { holders[id, default: []].append(at) }
     }
+    for id in tabIDs {
+      for at in holders[id] ?? [] { scoped[at].tabIDs.append(id) }
+    }
+    return scoped.filter { !$0.tabIDs.isEmpty }
   }
 
   public static func arranged(_ tabIDs: [String], groups: [TabGroupEntry]) -> [TabGroupSlot] {
