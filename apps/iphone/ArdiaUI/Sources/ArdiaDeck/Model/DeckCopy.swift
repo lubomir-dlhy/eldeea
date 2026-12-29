@@ -5,6 +5,7 @@ nonisolated public enum DeckCopy {
   public static let incognitoEmptyMessage = "Incognito tabs aren’t saved to your history or the Archive."
   public static let noResults = "No Results"
   public static let searchTabs = "Search Tabs"
+  public static let searchOrEnterWebsite = "Search or enter URL"
   public static let tabs = "Tabs"
   public static let incognitoTab = "Incognito Tab"
   public static let incognito = "Incognito"

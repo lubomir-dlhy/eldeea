@@ -58,6 +58,15 @@ nonisolated public struct PageFailure: Hashable, Sendable {
     NSURLErrorServerCertificateHasUnknownRoot,
   ]
 
+  static let neverSentCodes: Set<Int> = [
+    NSURLErrorNotConnectedToInternet, NSURLErrorDataNotAllowed, NSURLErrorInternationalRoamingOff, NSURLErrorCannotFindHost,
+    NSURLErrorDNSLookupFailed, NSURLErrorCannotConnectToHost,
+  ]
+
+  static func neverReachedServer(_ error: NSError) -> Bool {
+    error.domain == NSURLErrorDomain && neverSentCodes.contains(error.code)
+  }
+
   public static func isIgnored(domain: String, code: Int) -> Bool {
     if domain == NSURLErrorDomain, code == NSURLErrorCancelled { return true }
     if domain == "WebKitErrorDomain", code == 102 || code == 204 { return true }

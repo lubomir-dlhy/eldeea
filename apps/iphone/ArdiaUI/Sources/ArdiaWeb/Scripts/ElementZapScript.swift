@@ -34,7 +34,7 @@ nonisolated public enum ElementZapScript {
       const PRINTABLE = /^[\x20-\x7e]+$/;
       const SAFE_NAME = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
       const GENERATED = /[0-9]{3,}/;
-      const state = { selectors: [], observer: null, queued: false, picking: false, picked: null, box: null, start: null, watchingRestore: false, saved: new WeakMap(), fades: new WeakMap(), pending: new Set() };
+      const state = { selectors: [], observer: null, queued: false, picking: false, picked: null, box: null, start: null, watchingRestore: false, saved: new WeakMap(), fades: new WeakMap(), pending: new Set(), frames: new Map(), frameObserver: null, held: [] };
       const post = (body) => { try { window.webkit.messageHandlers.ardiaElementZap.postMessage(body); } catch (error) {} };
       const valid = (selector) => typeof selector === 'string' && selector.length > 0 && selector.length <= LONGEST
         && PRINTABLE.test(selector) && !REFUSED.test(selector) && !COMMENTISH.test(selector);
@@ -209,8 +209,47 @@ nonisolated public enum ElementZapScript {
         if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) { start.moved = true; }
       };
       const cancel = () => { state.start = null; };
-      const pickAt = (x, y) => {
+      const isolate = (event) => {
+        if (!state.picking) { return; }
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+      };
+      const FRAMES = 'iframe, object, embed';
+      const HELD = ['-webkit-touch-callout', '-webkit-user-select'];
+      const putBack = (el, name, [value, priority]) => {
+        if (value) { el.style.setProperty(name, value, priority); } else { el.style.removeProperty(name); }
+      };
+      const shieldFrames = () => {
+        for (const el of document.querySelectorAll(FRAMES)) {
+          if (state.frames.has(el)) { continue; }
+          state.frames.set(el, [el.style.getPropertyValue('pointer-events'), el.style.getPropertyPriority('pointer-events')]);
+          el.style.setProperty('pointer-events', 'none', 'important');
+        }
+      };
+      const shield = () => {
+        const root = document.documentElement;
+        if (!root) { return; }
+        state.held = HELD.map((name) => [name, [root.style.getPropertyValue(name), root.style.getPropertyPriority(name)]]);
+        for (const name of HELD) { root.style.setProperty(name, 'none', 'important'); }
+        shieldFrames();
+        state.frameObserver = new MutationObserver(shieldFrames);
+        state.frameObserver.observe(root, { childList: true, subtree: true });
+      };
+      const unshield = () => {
+        if (state.frameObserver) { state.frameObserver.disconnect(); state.frameObserver = null; }
+        for (const [el, saved] of state.frames) { putBack(el, 'pointer-events', saved); }
+        state.frames.clear();
+        for (const [name, saved] of state.held) { putBack(document.documentElement, name, saved); }
+        state.held = [];
+      };
+      const elementAt = (x, y) => {
+        for (const el of state.frames.keys()) { el.style.setProperty('pointer-events', 'auto', 'important'); }
         const el = document.elementFromPoint(x, y);
+        for (const frame of state.frames.keys()) { frame.style.setProperty('pointer-events', 'none', 'important'); }
+        return el;
+      };
+      const pickAt = (x, y) => {
+        const el = elementAt(x, y);
         post({ type: 'pick', chain: outside(el) ? [] : chainFrom(el) });
       };
       const up = (event) => {
@@ -229,7 +268,7 @@ nonisolated public enum ElementZapScript {
       };
       const reflow = () => { if (state.picking) { requestAnimationFrame(place); } };
       const listeners = [
-        ['pointerdown', down], ['pointermove', move], ['pointercancel', cancel], ['pointerup', up],
+        ['pointerdown', down], ['pointermove', move], ['touchstart', isolate], ['keydown', swallow], ['pointercancel', cancel], ['pointerup', up],
         ['click', tapped], ['dblclick', swallow], ['auxclick', swallow], ['contextmenu', swallow],
         ['mousedown', swallow], ['mouseup', swallow], ['touchend', swallow], ['submit', swallow],
         ['scroll', reflow], ['resize', reflow],
@@ -239,6 +278,7 @@ nonisolated public enum ElementZapScript {
         state.picking = true;
         state.picked = null;
         state.pickedAt = 0;
+        shield();
         for (const [name, handler] of listeners) { window.addEventListener(name, handler, { capture: true, passive: false }); }
         if (!state.watchingRestore) {
           state.watchingRestore = true;
@@ -252,6 +292,7 @@ nonisolated public enum ElementZapScript {
         state.picked = null;
         state.start = null;
         state.pickedAt = 0;
+        unshield();
         for (const [name, handler] of listeners) { window.removeEventListener(name, handler, { capture: true }); }
         if (state.box) { state.box.remove(); }
         state.box = null;

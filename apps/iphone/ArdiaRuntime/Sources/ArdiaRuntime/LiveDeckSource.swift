@@ -30,7 +30,8 @@ public final class LiveDeckSource: DeckSource {
   }
 
   nonisolated static func space(_ space: MobileSpace) -> DeckSpace {
-    let icon = space.icon.flatMap { $0.isEmpty ? nil : String($0.prefix(64)) }
+    let raw = space.icon.map { $0.hasPrefix("symbol:") ? String($0.dropFirst(7)) : $0 }
+    let icon = raw.flatMap { $0.isEmpty ? nil : String($0.prefix(64)) }
     let isSymbol = icon?.unicodeScalars.allSatisfy { $0.isASCII } ?? false
     return DeckSpace(id: space.id, name: space.name, symbol: isSymbol ? icon : nil, emoji: isSymbol ? nil : icon, look: look(for: space.color))
   }

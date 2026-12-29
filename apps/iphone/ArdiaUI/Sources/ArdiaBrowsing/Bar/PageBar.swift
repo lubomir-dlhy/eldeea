@@ -393,7 +393,7 @@ private struct PullSearchGhost: View {
       Image(systemName: "magnifyingglass")
         .font(.system(size: BarGlyph.deckSearch, weight: .medium))
         .foregroundStyle(.secondary)
-      Text(String(localized: "Search Tabs"))
+      Text(String(localized: "Search or enter URL"))
         .font(.callout)
         .foregroundStyle(Color(uiColor: .placeholderText))
     }

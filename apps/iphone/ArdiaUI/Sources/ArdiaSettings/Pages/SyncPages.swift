@@ -224,6 +224,9 @@ struct SyncConnectPage: View {
     .settingsChrome(SettingsPage.syncConnect.title, hero: true)
     .interactiveDismissDisabled(progress.isConnecting)
     .navigationBarBackButtonHidden(progress.isConnecting)
+    .onChange(of: services.sync.isEnabled) { _, enabled in
+      if enabled { path.removeAll { $0 == .syncConnect || $0 == .syncWords } }
+    }
     .fullScreenCover(isPresented: $scanning) {
       ScannerCover(state: services.scanner, enterPhrase: {
         scanning = false

@@ -35,7 +35,7 @@ nonisolated enum ViewMapping {
       case .tab(let tab):
         SpaceNode(link: link(tab.url, title: tab.title, key: "tab-\(tab.key)"))
       case .group(let group):
-        SpaceNode(id: "group-\(group.key)", title: group.name, children: pinnedNodes(group.items, depth: depth + 1))
+        SpaceNode(id: "group-\(group.key)", title: group.name, children: pinnedNodes(group.items, depth: depth + 1), icon: group.icon, color: group.color)
       }
     }
   }

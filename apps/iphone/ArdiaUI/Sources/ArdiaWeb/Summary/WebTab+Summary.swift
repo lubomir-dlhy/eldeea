@@ -9,10 +9,6 @@ extension WebTab {
   public func summarize() {
     guard let webView, let summarizer = session?.summarizer else { return }
     summaryTask?.cancel()
-    if let unavailable = summarizer.availability() {
-      state.summary = .unavailable(unavailable)
-      return
-    }
     state.summary = .reading
     let generation = loginArmed.document
     summaryTask = Task { [weak self, weak webView] in
@@ -34,7 +30,6 @@ extension WebTab {
 
   public func summaryForIntent() async -> PageSummaryOutcome {
     guard !isPrivate, let webView, let summarizer = session?.summarizer else { return .notLoaded }
-    if let unavailable = summarizer.availability() { return .unavailable(unavailable.message) }
     let generation = loginArmed.document
     guard let content = try? await ReadableContent.extract(from: webView), PageSummaryDigest.isSummarizable(content) else {
       return .unavailable(SummaryUnavailable.noText.message)

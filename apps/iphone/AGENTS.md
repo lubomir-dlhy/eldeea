@@ -3,6 +3,24 @@
 Rules and map for `apps/iphone`, `packages/mobile-core` and the `ardia-mobile*` crates. The root `AGENTS.md` still
 applies (no comments in code, no attribution, issues first). `apps/phone/AGENTS.md` covers the Expo app.
 
+## Eldeea fork
+
+The `eldeea-ios` branch ships this app as Eldeea. The rest of this file is upstream's and describes Ardia; this section
+wins where they differ.
+
+- The default identity is `eldeea` with team `JKKTH6BN85`, and `ARDIA_DEFAULT_BROWSER` defaults to `NO`. Both are set in
+  `scripts/generate-project.mjs`.
+- User-visible text says Eldeea. Modules, types, targets, products, crates and settings keys keep their Ardia names, so
+  upstream still merges.
+- `PRIVACY.md` is a published promise: no analytics, and no user data sent to third parties. Usage sharing, Browse for Me,
+  ChatGPT and DuckDuckGo research and Google Translate were removed on purpose, and search suggestions default to off.
+  Don't bring them back when merging upstream. Ask before adding any request that carries user data.
+- Each Space has its own `WKWebsiteDataStore` (`SpaceDataStores.swift`), with an id hashed from the Space id. Changing that
+  hash signs users out everywhere.
+- The Release section, `release-ios`, `asc.mjs` and `ios-release.yml` target Ardia's team and App Store record. Don't use
+  them for Eldeea, which is archived with plain `xcodebuild archive`. Archive for upload, or upload, only when asked.
+- The rule that Android gets every feature (`apps/phone/AGENTS.md`) is upstream's. Eldeea is iPhone only.
+
 ## What this is
 
 This SwiftUI app runs alongside Expo. The native Android app in `apps/android` shares its Rust core.
@@ -114,7 +132,7 @@ Storage
   reopened; a second failure shows a message. A store written by a newer Ardia fails with its own message.
 
 App identity
-- `ARDIA_IDENTITY` picks one of three identities. Every target's bundle id, the app group in all five entitlements,
+- `ARDIA_IDENTITY` picks one of four identities. Every target's bundle id, the app group in all five entitlements,
   the URL scheme, display names, `BGTaskSchedulerPermittedIdentifiers` and the static quick actions derive from it.
   Info.plists carry `ArdiaIdentity`, and `AppIdentity.current` maps that name to the same values at run time
   (app group, scheme, keychain services, background task ids, control kinds, quick action types, Darwin
@@ -122,12 +140,12 @@ App identity
 
   | `ARDIA_IDENTITY` | Bundle root | App group | Scheme | Name |
   | --- | --- | --- | --- | --- |
-  | `isolated` (default) | `com.shivamhwp.ardiarust` | `group.com.shivamhwp.ardiarust` | `ardiarust` | Ardia Rust |
+  | `eldeea` (default) | `com.lubomirdlhy.eldeea` | `group.com.lubomirdlhy.eldeea` | `eldeea` | Eldeea |
+  | `isolated` | `com.shivamhwp.ardiarust` | `group.com.shivamhwp.ardiarust` | `ardiarust` | Ardia Rust |
   | `replacement` | `com.ardia.browser.ios` | `group.com.ardia.browser.ios` | `ardia` | Ardia |
   | `fixture` | `com.shivamhwp.ardiaupgrade` | `group.com.shivamhwp.ardiaupgrade` | `ardiaupgrade` | Ardia Upgrade |
 
-- Isolated is the default for Xcode, CI and every command in this file. It installs beside Expo and cannot see the
-  Expo container.
+- Isolated is upstream's default. Like `eldeea`, it installs beside Expo and cannot see the Expo container.
 - Replacement is opt-in only: pass `ARDIA_IDENTITY=replacement` to `xcodebuild`. It matches the shipping Expo app
   (`apps/phone/ios`): bundle ids `com.ardia.browser.ios` plus `.share`, `.open` and `.widgets`, products `Ardia.app`,
   `ArdiaShare.appex`, `ArdiaOpen.appex` and `ArdiaWidgets.appex`, team `U5L5T3NGVV`, app group
@@ -214,7 +232,7 @@ Security (every external input is untrusted)
   is blocked everywhere.
 - An unsigned `ardia://open` is external input. Unsigned links downgrade voice and Incognito to a plain search and
   never auto-submit. Private tabs refuse the `ardia:` scheme.
-- Pasted and fetched sizes are capped. Research fetches check the resolved IP.
+- Pasted and fetched sizes are capped.
 - `ardiaMedia` and the password scripts run in isolated content worlds. Password fill is main frame only, https
   only, origin checked, fills on tap, and is off in private tabs.
 - Download names lose control, bidi and path characters and are length capped. https to http redirects are refused.
