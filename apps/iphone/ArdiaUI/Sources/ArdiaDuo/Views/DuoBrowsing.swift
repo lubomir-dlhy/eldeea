@@ -79,7 +79,7 @@ struct DuoBrowsing: View {
       if let peek = session.peek, peek.sourceID != id { session.closePeek() }
     }
     .onChange(of: model.shell.search != nil) { _, searching in
-      if searching { show(false) }
+      if searching { show(false) } else { session.retryIfBackOnline() }
     }
     .onChange(of: layout.fold == nil) { _, _ in show(false) }
     .onChange(of: scenePhase) { _, phase in

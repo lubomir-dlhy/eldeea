@@ -75,6 +75,9 @@ public struct BrowsingRoot: View {
         session.closePeek()
       }
     }
+    .onChange(of: model.shell.search == nil) { _, closed in
+      if closed { session.retryIfBackOnline() }
+    }
     .task { await runLaunchScript() }
   }
 
