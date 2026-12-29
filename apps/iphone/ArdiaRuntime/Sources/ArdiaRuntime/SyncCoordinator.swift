@@ -45,6 +45,7 @@ public final class SyncCoordinator {
   @ObservationIgnored private var cycleTask: Task<Bool, Never>?
   @ObservationIgnored private var cycleAgain = false
   @ObservationIgnored private var lastCycleSucceeded = false
+  @ObservationIgnored private var isCutShort = false
   @ObservationIgnored private var starting: Task<Void, Never>?
   @ObservationIgnored private var foregroundTimer: Task<Void, Never>?
   @ObservationIgnored private var arrivals = SyncArrivals()
@@ -55,6 +56,7 @@ public final class SyncCoordinator {
   @ObservationIgnored private var retiring: Task<Void, Never>?
   @ObservationIgnored private var legacyInboxReplay: Task<LegacyInboxReplay, Never>?
   @ObservationIgnored private var legacyInboxFinished = false
+  @ObservationIgnored public var background: any BackgroundWork = ImmediateBackgroundWork()
   @ObservationIgnored public var onViewChanged: ((SyncView?) -> Void)?
   @ObservationIgnored public var onReceivedTabs: (([ReceivedTabNotice]) -> Void)?
 
@@ -322,6 +324,22 @@ public final class SyncCoordinator {
     foregroundTimer?.cancel()
     foregroundTimer = nil
     arrivalRetry = nil
+    guard session != nil, !isStopping else { return }
+    background.run(named: "ardia.sync") { [weak self] in await self?.cycleBeforeSuspension() }
+  }
+
+  private func cycleBeforeSuspension() async {
+    guard !Task.isCancelled else { return }
+    await withTaskCancellationHandler {
+      _ = await cycleNow(deadline: SyncBackground.budget)
+    } onCancel: {
+      MainActor.assumeIsolated { cutCycleShort() }
+    }
+  }
+
+  private func cutCycleShort() {
+    isCutShort = true
+    session?.session.cancel()
   }
 
   public func cancelCycle() {
@@ -344,6 +362,7 @@ public final class SyncCoordinator {
       }
       return false
     }
+    isCutShort = false
     if let running = cycleTask {
       cycleAgain = true
       return await running.value
@@ -383,6 +402,7 @@ public final class SyncCoordinator {
     guard await legacyInboxAllowsSync(), !Task.isCancelled, !isStopping else { return }
     let due = fetchedDue
     let local = await LocalBrowsingBuilder.build(client: client, deviceName: deviceName, fetchedDue: due)
+    guard !isCutShort else { return }
     do {
       let cycle = try await session.cycle(local, deadline: deadline)
       fetchedDue = cycle.visitsDue

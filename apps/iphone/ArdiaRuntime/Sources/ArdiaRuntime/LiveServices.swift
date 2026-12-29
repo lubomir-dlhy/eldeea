@@ -119,6 +119,7 @@ public final class LiveServices {
     web.sites = sites
     web.opensAppLinks = { [weak settings] in settings?.choice(.appLinks, as: AppLinks.self) == .app }
     web.background = SystemBackgroundWork()
+    sync.background = SystemBackgroundWork()
     web.prewarm()
     web.blocker.source = rules
     settings.ruleCount = { [weak rules] id in rules?.ruleCount(for: id) }
