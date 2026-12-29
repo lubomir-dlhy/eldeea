@@ -10,7 +10,7 @@ public final class DownloadRecorder: DownloadObserving {
   private let uptime: () -> TimeInterval
   private let wallClock: () -> Date
   private var lastWrite: [UUID: TimeInterval] = [:]
-  private var settled: Set<UUID> = []
+  private var settled: [UUID: TimeInterval] = [:]
   private let writes: AsyncStream<DownloadRecord>.Continuation
 
   public convenience init(
@@ -52,21 +52,21 @@ public final class DownloadRecorder: DownloadObserving {
   func record(for item: DownloadCenter.Item) -> DownloadRecord? {
     record(
       id: item.id, name: item.name, isPrivate: item.isPrivate, startedAt: item.startedAt, received: item.received, expected: item.expected,
-      phase: item.phase, site: item.site)
+      phase: item.phase, source: item.source?.absoluteString)
   }
 
   func record(
     id: UUID, name: String, isPrivate: Bool, startedAt: TimeInterval, received: Int64, expected: Int64?, phase: DownloadCenter.Item.Phase,
-    site: String?
+    source: String?
   ) -> DownloadRecord? {
-    guard !isPrivate, !settled.contains(id) else { return nil }
+    guard !isPrivate, settled[id] != startedAt else { return nil }
     let now = uptime()
     if phase == .running {
       if let last = lastWrite[id], now - last < Self.progressInterval { return nil }
       lastWrite[id] = now
     } else {
       lastWrite[id] = nil
-      settled.insert(id)
+      settled[id] = startedAt
     }
     let started = wallClock().addingTimeInterval(startedAt - now)
     let state: DownloadState
@@ -83,9 +83,9 @@ public final class DownloadRecorder: DownloadObserving {
       failure = reason == .cancelled ? nil : reason.detail
       finished = wallClock().unixMilliseconds
     }
-    let source = site.flatMap { site -> String? in
-      let lower = site.lowercased()
-      return (lower.hasPrefix("https://") || lower.hasPrefix("http://")) && site.utf8.count <= 8192 ? site : nil
+    let source = (state == .failed || state == .cancelled ? source : nil).flatMap { source -> String? in
+      let lower = source.lowercased()
+      return (lower.hasPrefix("https://") || lower.hasPrefix("http://")) && source.utf8.count <= 8192 ? source : nil
     }
     return DownloadRecord(
       id: id.uuidString.lowercased(),

@@ -75,10 +75,13 @@ public final class LiveServices {
       downloadsDirectory: DownloadCenter.standardDirectory(),
       actions: LibraryActions(
         cancelDownload: { [weak web] id in web?.downloads.cancel(activityID: id) },
-        retryDownload: { [weak model] url in
+        retryDownload: { [weak web, weak model] id, url in
+          if let id = UUID(uuidString: id), web?.downloads.retry(id) == true { return }
           guard let model, let validated = try? model.core.validateExternalUrl(url.absoluteString, source: .typed) else { return }
+          model.send(.dismissSheet)
           model.openPage(validated)
         },
+        forgetDownloads: { [weak web] ids in web?.downloads.forget(ids.compactMap(UUID.init(uuidString:))) },
         bookmarks: { [weak sync, weak deckSource] in
           guard let profiles = sync?.view?.profiles else { return nil }
           let space = deckSource?.snapshot.currentSpaceId

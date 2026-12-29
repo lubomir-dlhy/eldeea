@@ -177,7 +177,7 @@ struct AdapterRuleTests {
     let recorder = DownloadRecorder(runtime: CoreRuntime(), forwardingTo: nil, uptime: { uptime })
     let id = UUID()
     func record(isPrivate: Bool, phase: DownloadCenter.Item.Phase = .running) -> DownloadRecord? {
-      recorder.record(id: id, name: "../report.pdf", isPrivate: isPrivate, startedAt: 90, received: 10, expected: 100, phase: phase, site: "javascript:x")
+      recorder.record(id: id, name: "../report.pdf", isPrivate: isPrivate, startedAt: 90, received: 10, expected: 100, phase: phase, source: "javascript:x")
     }
     #expect(record(isPrivate: true) == nil)
     let first = record(isPrivate: false)
@@ -189,6 +189,42 @@ struct AdapterRuleTests {
     #expect(record(isPrivate: false, phase: .failed(.cancelled))?.state == .cancelled)
     uptime += 3
     #expect(record(isPrivate: false) == nil)
+  }
+
+  @Test("Retry reaches the address the file came from and its row can run again")
+  func retryDownload() async throws {
+    let scratch = try Scratch()
+    defer { scratch.remove() }
+    let (runtime, _) = await scratch.openRuntime()
+    let client = try #require(runtime.client)
+    var uptime: TimeInterval = 100
+    let recorder = DownloadRecorder(runtime: runtime, forwardingTo: nil, uptime: { uptime })
+    var item = DownloadCenter.Item(id: UUID(), name: "a.zip", isPrivate: false, startedAt: 90, site: "example.com", source: URL(string: "https://example.com/a.zip"))
+    item.phase = .failed(.network)
+    let failed = try #require(recorder.record(for: item))
+    _ = try await client.downloads.put(record: failed)
+    var retried: [(String, URL)] = []
+    var forgotten: [String] = []
+    let library = LiveLibrarySource(
+      runtime: runtime, downloadsDirectory: nil,
+      actions: LibraryActions(
+        cancelDownload: { _ in }, retryDownload: { retried.append(($0, $1)) }, forgetDownloads: { forgotten += $0 }, spaces: { SpacesState(sync: .off) }))
+    #expect(try await library.downloads().map(\.canRetry) == [true])
+    try await library.retryDownload(id: failed.id)
+    #expect(retried.map(\.0) == [failed.id])
+    #expect(retried.map(\.1) == [item.source])
+    uptime = 200
+    item.startedAt = 200
+    item.phase = .running
+    let running = try #require(recorder.record(for: item))
+    _ = try await client.downloads.put(record: running)
+    #expect(running.sourceUrl == "")
+    #expect(try await library.downloads().map(\.state) == [.running])
+    item.phase = .finished(URL(filePath: "/tmp/a.zip"))
+    #expect(recorder.record(for: item)?.sourceUrl == "")
+    try await library.removeDownloads(ids: [failed.id])
+    #expect(forgotten == [failed.id])
+    await runtime.close()
   }
 
   @Test("A late progress write never lands after the download finished")
