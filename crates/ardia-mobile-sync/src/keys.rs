@@ -1,5 +1,7 @@
 use crate::error::{PhraseProblem, SyncError};
 use ardia_sync_core::phrase::{self, ENTROPY_BYTES};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use zeroize::Zeroizing;
 
 pub use ardia_sync_core::{LOCAL_SCOPE_TAG, TAG_LENGTH, is_tag};
@@ -92,5 +94,34 @@ impl SyncKeys {
         username: &str,
     ) -> Result<Zeroizing<String>, SyncError> {
         Ok(self.inner.open_password(sealed, origin, username)?)
+    }
+}
+
+#[derive(Debug)]
+pub struct PasswordKeys {
+    pub(crate) keys: Arc<SyncKeys>,
+    pub(crate) retired: Arc<AtomicBool>,
+}
+
+impl PasswordKeys {
+    fn live(&self) -> Result<&SyncKeys, SyncError> {
+        if self.retired.load(Ordering::Acquire) {
+            Err(SyncError::Retired)
+        } else {
+            Ok(&self.keys)
+        }
+    }
+
+    pub fn seal(&self, password: &str, origin: &str, username: &str) -> Result<String, SyncError> {
+        self.live()?.seal_password(password, origin, username)
+    }
+
+    pub fn open(
+        &self,
+        sealed: &str,
+        origin: &str,
+        username: &str,
+    ) -> Result<Zeroizing<String>, SyncError> {
+        self.live()?.open_password(sealed, origin, username)
     }
 }

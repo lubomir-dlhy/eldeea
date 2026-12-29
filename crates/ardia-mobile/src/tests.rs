@@ -810,6 +810,100 @@ async fn sync_calls_waiting_on_a_long_cycle_never_starve_the_rest_of_the_core() 
     core.close().await.unwrap();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn saved_passwords_open_while_a_cycle_holds_the_engine() {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path().join("Shared");
+    let local = dir.path().join("Local");
+    for d in [&shared, &local] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    let entropy = sync_entropy(13);
+    mac_folder(&shared, &entropy);
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let folder: Arc<dyn SyncFolder> = Arc::new(GatedFolder {
+        inner: sync_folder_at(path_text(&shared)).unwrap(),
+        entered: Mutex::new(Some(entered_tx)),
+        release: Mutex::new(Some(release_rx)),
+    });
+    let device = "passwordphoneaaaaaaaaaaaa".to_owned();
+    let store = sync_store_at(path_text(&local)).unwrap();
+    sync_prepare_fresh(Arc::clone(&store), device.clone(), Vec::new()).unwrap();
+    let core = Core::open(config(dir.path(), None)).await.unwrap();
+    let start = SyncStart {
+        device_id: device,
+        entropy,
+        folder_identity: "file:///shared/".to_owned(),
+        chain_seen: false,
+    };
+    let session = core.start_sync(start, folder, store).await.unwrap().session;
+    let running = {
+        let session = Arc::clone(&session);
+        tokio::spawn(async move { session.cycle(phone_browsing(), false, None).await })
+    };
+    tokio::task::spawn_blocking(move || entered_rx.recv().unwrap())
+        .await
+        .unwrap();
+    let origin = "https://mac.example".to_owned();
+    let round_trip = tokio::select! {
+        biased;
+        opened = async {
+            let sealed = session
+                .seal_password("hunter2".to_owned(), origin.clone(), "sam".to_owned())
+                .await?;
+            session.open_password(sealed, origin, "sam".to_owned()).await
+        } => Some(opened),
+        () = std::future::ready(()) => None,
+    };
+    release_tx.send(()).unwrap();
+    assert_eq!(
+        round_trip,
+        Some(Ok("hunter2".to_owned())),
+        "the password waited behind sync"
+    );
+    running.await.unwrap().unwrap();
+    session.retire().await.unwrap();
+    core.close().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn saved_passwords_stay_shut_once_a_session_ends() {
+    let retired = CoreError::Sync {
+        code: SyncCode::Retired,
+    };
+    for ending in ["retire", "stop", "forget", "set aside"] {
+        let rig = crate::delivery_tests::Rig::new().await;
+        let (session, _) = rig.paired().await;
+        let origin = "https://mac.example".to_owned();
+        let sealed = session
+            .seal_password("hunter2".to_owned(), origin.clone(), "sam".to_owned())
+            .await
+            .unwrap();
+        match ending {
+            "retire" => session.retire().await.unwrap(),
+            "stop" => assert!(session.stop(phone_browsing()).await.unwrap()),
+            "forget" => session.forget().await.unwrap(),
+            _ => session.set_aside("damaged".to_owned()).await.unwrap(),
+        }
+        assert_eq!(
+            session
+                .open_password(sealed, origin.clone(), "sam".to_owned())
+                .await,
+            Err(retired.clone()),
+            "open after {ending}"
+        );
+        assert_eq!(
+            session
+                .seal_password("hunter2".to_owned(), origin, "sam".to_owned())
+                .await,
+            Err(retired.clone()),
+            "seal after {ending}"
+        );
+        rig.core.close().await.unwrap();
+    }
+}
+
 #[test]
 fn a_sync_start_never_prints_its_key() {
     let start = SyncStart {
