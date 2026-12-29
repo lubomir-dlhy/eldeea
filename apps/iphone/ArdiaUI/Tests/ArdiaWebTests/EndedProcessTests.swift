@@ -97,6 +97,21 @@ import WebKit
     #expect(values[0] == values[1])
   }
 
+  @Test(arguments: [false, true])
+  func `a page whose process ends while hiding items comes back`(leaves: Bool) async throws {
+    let stage = try await EndedStage()
+    let tab = try await stage.openForm()
+    await stage.until { tab.state.canHideItems }
+    tab.startElementZap()
+    #expect(tab.state.isZapping)
+    if leaves { try await stage.leave(tab) }
+    try await stage.endProcess(of: tab)
+    #expect(!tab.state.isZapping)
+    if leaves { stage.back() }
+    await stage.until { !tab.recovery.isReloading && !tab.state.isLoading && tab.state.title == "two" }
+    #expect(try await stage.value(of: "textarea", in: tab) == (leaves ? "half a comment" : ""))
+  }
+
   @Test(arguments: Question.allCases)
   func `a question on a tab left behind is dropped when its process ends`(question: Question) async throws {
     let stage = try await EndedStage()

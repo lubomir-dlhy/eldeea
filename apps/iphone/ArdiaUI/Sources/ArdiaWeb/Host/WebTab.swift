@@ -829,6 +829,7 @@ extension WebTab: WKNavigationDelegate {
     guard webView === self.webView else { return }
     resumeShownWaiters()
     state.cancelRequests()
+    if state.zap != nil { state.zap = nil }
     switch recovery.processEnded(shown: state.isLive, at: ProcessInfo.processInfo.systemUptime) {
     case .reload: restartAfterProcessEnded(in: webView)
     case .showFailure: state.failure = .crashed
