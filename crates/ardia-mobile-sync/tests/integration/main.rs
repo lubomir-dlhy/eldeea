@@ -6,5 +6,6 @@ mod engine;
 mod parallel;
 mod properties;
 mod pure;
+mod resume;
 mod scenarios;
 mod send_recovery;

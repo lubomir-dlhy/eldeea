@@ -1,6 +1,7 @@
 mod actions;
 mod host;
 mod journal;
+mod outcome;
 
 use crate::cancel::{CancelToken, CycleTicket};
 use crate::companion::adapters::{LocalTab, LocalVisit};
@@ -13,7 +14,7 @@ use crate::store::{LocalFile, LocalStore};
 use crate::vault::{Limits, Vault};
 use actions::saved;
 use ardia_sync_merge::{Millis, TransportError, now_ms};
-use host::{EngineHost, SealedRead, read_fresh, read_sealed, write_sealed};
+use host::{EngineHost, HeldFiles, SealedRead, read_fresh, read_sealed, write_sealed};
 use journal::Origin;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -25,6 +26,7 @@ use std::sync::{Arc, LazyLock};
 use std::time::Instant;
 
 pub use journal::{JournalEntry, SyncJournal};
+pub use outcome::{CycleOutcome, HistoryRemoval, ReceivedTab};
 
 pub type NowSource = Arc<dyn Fn() -> Millis + Send + Sync>;
 pub type IdSource = Arc<dyn Fn() -> Result<String, SyncError> + Send + Sync>;
@@ -101,53 +103,6 @@ pub enum CachedSnapshot {
     Unreadable,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReceivedTab {
-    pub key: String,
-    pub url: String,
-    pub title: String,
-    pub from_device: String,
-    pub from_device_id: String,
-    pub sent_at_ms: i64,
-    pub profile_sync_id: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HistoryRemoval {
-    pub profile_sync_id: Option<String>,
-    pub urls: Vec<String>,
-    pub includes_unassigned: bool,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct CycleOutcome {
-    pub status: ChainStatus,
-    pub snapshot: Option<Snapshot>,
-    pub received: Vec<ReceivedTab>,
-    pub history_removed: Vec<HistoryRemoval>,
-    pub visits_due: Vec<String>,
-    pub pending: u64,
-    pub published: u64,
-    pub changed: u64,
-    pub chain_seen: bool,
-}
-
-impl CycleOutcome {
-    fn offline(chain_seen: bool) -> CycleOutcome {
-        CycleOutcome {
-            status: ChainStatus::Unavailable,
-            snapshot: None,
-            received: Vec::new(),
-            history_removed: Vec::new(),
-            visits_due: Vec::new(),
-            pending: 0,
-            published: 0,
-            changed: 0,
-            chain_seen,
-        }
-    }
-}
-
 static LIVE: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 static TOKENS: AtomicU64 = AtomicU64::new(1);
 
@@ -159,6 +114,7 @@ pub struct SyncEngine {
     store: Arc<dyn LocalStore>,
     companion: Companion,
     journal: RefCell<SyncJournal>,
+    held: RefCell<HeldFiles>,
     chain_seen: Cell<bool>,
     loaded: bool,
     retired: Arc<AtomicBool>,
@@ -170,6 +126,7 @@ pub struct SyncEngine {
 impl std::fmt::Debug for SyncEngine {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SyncEngine")
+            .field("held_files", &self.held.borrow().values().flatten().count())
             .field("device", &self.device)
             .field("loaded", &self.loaded)
             .field("retired", &self.is_retired())
@@ -217,6 +174,7 @@ impl SyncEngine {
             store,
             companion: Companion::new(),
             journal: RefCell::new(SyncJournal::default()),
+            held: RefCell::default(),
             chain_seen: Cell::new(options.chain_seen),
             loaded: false,
             retired: Arc::default(),
@@ -314,6 +272,7 @@ impl SyncEngine {
             keys: &self.keys,
             device: &self.device,
             journal: &self.journal,
+            held: &self.held,
             chain_seen: &self.chain_seen,
             timed_out: Cell::new(false),
             file_ids: &self.options.file_ids,
@@ -464,7 +423,12 @@ impl SyncEngine {
             companion.cycle(&input, host, now).map(|out| (out, now))
         });
         let (output, now) = match result {
-            Ok(out) => out,
+            Ok(out) => {
+                if out.0.status != ChainStatus::Unavailable {
+                    self.held.take();
+                }
+                out
+            }
             Err(CompanionError::Sync(TransportError::Cancelled)) => {
                 return Err(SyncError::Cancelled);
             }
@@ -546,6 +510,7 @@ impl SyncEngine {
         saved(result)?;
         self.folder = folder;
         folder_identity.clone_into(&mut self.folder_identity);
+        self.held.take();
         self.chain_seen.set(false);
         Ok(())
     }
@@ -599,6 +564,7 @@ impl SyncEngine {
         }
         self.cancel.cancel();
         self.companion.unload();
+        self.held.take();
         self.loaded = false;
         self.release();
     }

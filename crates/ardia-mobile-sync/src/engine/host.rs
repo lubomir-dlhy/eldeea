@@ -4,11 +4,11 @@ use crate::folder::FolderError;
 use crate::host::{ChainStatus, Host};
 use crate::keys::{LOCAL_SCOPE_TAG, SyncKeys};
 use crate::store::{LocalFile, LocalStore};
-use crate::vault::{Vault, VaultError};
+use crate::vault::{Limits, Vault, VaultError, VaultListing};
 use ardia_sync_merge::scope::as_float;
 use ardia_sync_merge::{Listing, RecoveryRead, TransportError};
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use zeroize::Zeroizing;
 
 pub(super) enum SealedRead {
@@ -46,12 +46,19 @@ pub(super) fn read_fresh(store: &dyn LocalStore) -> Option<FreshMarker> {
         .and_then(|b| serde_json::from_slice(&b).ok())
 }
 
+pub(super) type HeldFiles = BTreeMap<String, BTreeMap<String, String>>;
+
+fn bytes_of(files: &BTreeMap<String, String>) -> u64 {
+    files.values().map(|payload| payload.len() as u64).sum()
+}
+
 pub(super) struct EngineHost<'a> {
     pub(super) vault: Vault<'a>,
     pub(super) store: &'a dyn LocalStore,
     pub(super) keys: &'a SyncKeys,
     pub(super) device: &'a str,
     pub(super) journal: &'a RefCell<SyncJournal>,
+    pub(super) held: &'a RefCell<HeldFiles>,
     pub(super) chain_seen: &'a Cell<bool>,
     pub(super) timed_out: Cell<bool>,
     pub(super) file_ids: &'a IdSource,
@@ -64,6 +71,40 @@ impl EngineHost<'_> {
         Err(TransportError::Unreadable(
             "the sync folder didn't answer in time".into(),
         ))
+    }
+
+    fn hold(&self, scope: &str, files: impl IntoIterator<Item = (String, String)>) {
+        let mut held = self.held.borrow_mut();
+        held.entry(scope.to_owned()).or_default().extend(files);
+        if held.values().map(bytes_of).sum::<u64>() > self.vault.limits.max_read_bytes {
+            held.retain(|other, _| other == scope);
+        }
+    }
+
+    fn read_the_rest(&self, scope: &str, known: &[String]) -> Result<VaultListing, FolderError> {
+        let mut held = self.held.borrow_mut().remove(scope).unwrap_or_default();
+        let limits = self.vault.limits;
+        let vault = Vault {
+            limits: Limits {
+                max_read_bytes: limits.max_read_bytes.saturating_sub(bytes_of(&held)),
+                ..limits
+            },
+            ..self.vault
+        };
+        let skipped: Vec<String> = known.iter().chain(held.keys()).cloned().collect();
+        let mut read = vault.read(scope, &skipped);
+        if let Ok(VaultListing { listing, timed_out }) = &mut read {
+            if !*timed_out {
+                let present: HashSet<&String> = listing.present.iter().collect();
+                held.retain(|id, _| present.contains(id));
+            }
+            held.extend(std::mem::take(&mut listing.files));
+        }
+        match &mut read {
+            Ok(done) if !done.timed_out => done.listing.files = held.into_iter().collect(),
+            _ => self.hold(scope, held),
+        }
+        read
     }
 }
 
@@ -85,7 +126,7 @@ impl Host for EngineHost<'_> {
     }
 
     fn read(&self, scope: &str, known: &[String]) -> Result<Listing, TransportError> {
-        match self.vault.read(scope, known) {
+        match self.read_the_rest(scope, known) {
             Ok(listing) if listing.timed_out => self.timed_out(),
             Ok(listing) => Ok(listing.listing),
             Err(FolderError::TimedOut) => self.timed_out(),
@@ -125,7 +166,11 @@ impl Host for EngineHost<'_> {
         scope: &str,
         known: &[String],
     ) -> Result<RecoveryRead, TransportError> {
-        let read = self.vault.read(scope, known);
+        let mut read = self.read_the_rest(scope, known);
+        if let Ok(VaultListing { listing, .. }) = &mut read {
+            self.hold(scope, listing.files.iter().cloned());
+            listing.files.retain(|(id, _)| !known.contains(id));
+        }
         if self.vault.cancel.is_cancelled() {
             return Err(TransportError::Cancelled);
         }
