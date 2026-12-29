@@ -101,7 +101,7 @@ export IPHONEOS_DEPLOYMENT_TARGET=18.0
 export SOURCE_DATE_EPOCH=0
 export ZERO_AR_DATE=1
 export CARGO_INCREMENTAL="${CARGO_INCREMENTAL:-0}"
-export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$root=/ardia --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
+export RUSTFLAGS="${RUSTFLAGS:-} --cfg aes_armv8 --cfg polyval_armv8 --remap-path-prefix=$root=/ardia --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
 
 cd "$root"
 for target in "${targets[@]}"; do
