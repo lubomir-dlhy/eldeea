@@ -63,11 +63,21 @@ public final class BookmarkCatalog {
   }
 
   public static func matching(_ query: String, in bookmarks: [IntentBookmark], limit: Int) -> [IntentBookmark] {
+    guard limit > 0 else { return [] }
     let needle = LinkRules.label(query, limit: LinkRules.longestQuery)
-    guard !needle.isEmpty else { return Array(bookmarks.prefix(max(0, limit))) }
-    let titled = bookmarks.filter { $0.title.localizedStandardContains(needle) }
-    let titledIDs = Set(titled.map(\.id))
-    let addressed = bookmarks.filter { !titledIDs.contains($0.id) && $0.url.localizedStandardContains(needle) }
-    return Array((titled + addressed).prefix(max(0, limit)))
+    guard !needle.isEmpty else { return Array(bookmarks.prefix(limit)) }
+
+    var matches: [IntentBookmark] = []
+    for bookmark in bookmarks where bookmark.title.localizedStandardContains(needle) {
+      matches.append(bookmark)
+      if matches.count == limit { return matches }
+    }
+
+    let titledIDs = Set(matches.map(\.id))
+    for bookmark in bookmarks where !titledIDs.contains(bookmark.id) && bookmark.url.localizedStandardContains(needle) {
+      matches.append(bookmark)
+      if matches.count == limit { break }
+    }
+    return matches
   }
 }
