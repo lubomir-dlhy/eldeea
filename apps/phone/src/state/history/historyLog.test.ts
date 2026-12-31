@@ -270,8 +270,8 @@ test("space deletion keeps the profile predicate if membership checking adds a v
   db.close();
 });
 
-for (const profiles of [["work", "work"], ["home", "work"]]) {
-  test(`a failed space deletion rolls back visits for ${profiles.join(", ")} and keeps the summary`, () => {
+for (const profiles of [["work", "work"], ["home", "work"], Array<string>(33).fill("work")]) {
+  test(`a failed space deletion rolls back visits for ${profiles.length} visits across ${new Set(profiles).size} profiles and keeps the summary`, () => {
     const { db, log } = world({});
     const url = URLS[0]!;
     for (const profile of profiles) log.record(url, "", "link", profile, 1);
@@ -282,9 +282,36 @@ for (const profiles of [["work", "work"], ["home", "work"]]) {
         "BEGIN SELECT RAISE(ABORT, 'failed delete'); END",
     );
     assert.throws(() => log.removeVisitsInSpace(url, () => true), /failed delete/);
-    assert.equal(log.search("").length, 2);
+    assert.equal(log.search("").length, profiles.length);
     assert.equal(log.revision(), revision);
     assert.equal(log.summary(), summary);
     db.close();
   });
 }
+
+test("space deletion falls back beyond 32 visits and still checks every profile", () => {
+  const { db, log } = world({});
+  const deletes: string[] = [];
+  const run = db.run;
+  db.run = (sql, params) => {
+    if (sql.startsWith("DELETE FROM visits")) deletes.push(sql);
+    run(sql, params);
+  };
+  const url = URLS[0]!;
+  for (const count of [32, 33]) {
+    for (let i = 0; i < count; i++) log.record(url, "", "link", "work", i);
+    const checked: (string | null)[] = [];
+    log.removeVisitsInSpace(url, (profile) => {
+      checked.push(profile);
+      return true;
+    });
+    assert.deepEqual(checked, ["work"]);
+    assert.deepEqual(log.search(""), []);
+  }
+  for (let i = 0; i < 50; i++) log.record(url, "", "link", "work", i);
+  log.record(url, "", "link", "home", 51);
+  log.removeVisitsInSpace(url, (profile) => profile === "home");
+  assert.deepEqual(log.search("").map((visit) => visit.profileSyncId), Array(50).fill("work"));
+  assert.deepEqual(deletes.map((sql) => sql.includes("likely(")), [true, false, false]);
+  db.close();
+});
