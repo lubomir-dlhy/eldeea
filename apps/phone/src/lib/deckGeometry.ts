@@ -557,8 +557,37 @@ export function deckBarBand(g: DeckGeometry, barHeight: number, scaleProgress: n
 
 export function mergeDeckOrder(shown: readonly string[], live: readonly string[]): string[] {
   const alive = new Set(live);
-  const next = shown.filter((id) => alive.has(id));
-  const known = new Set(next);
+  const retained = shown.filter((id) => alive.has(id));
+  const known = new Set(retained);
+  if (known.size === alive.size) return retained;
+  if (alive.size !== live.length || known.size + 1 === alive.size) return insertMissingDeckIds(retained, known, live);
+  if (!retained.length) return live.slice();
+
+  const before = new Map<string, string[]>();
+  let pending: string[] = [];
+  for (const id of live) {
+    if (!known.has(id)) {
+      pending.push(id);
+    } else if (pending.length) {
+      before.set(id, pending);
+      pending = [];
+    }
+  }
+
+  const next: string[] = [];
+  for (const id of retained) {
+    const arrivals = before.get(id);
+    if (arrivals) {
+      for (const arrival of arrivals) next.push(arrival);
+      before.delete(id);
+    }
+    next.push(id);
+  }
+  for (const id of pending) next.push(id);
+  return next;
+}
+
+function insertMissingDeckIds(next: string[], known: Set<string>, live: readonly string[]): string[] {
   for (let i = 0; i < live.length; i++) {
     const id = live[i]!;
     if (known.has(id)) continue;
