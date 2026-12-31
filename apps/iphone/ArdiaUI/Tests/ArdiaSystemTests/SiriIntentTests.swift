@@ -48,6 +48,29 @@ struct BookmarkCatalogTests {
     #expect(shallow.isEmpty)
   }
 
+  @Test func matchingPrioritizesTitlesAndOnlyExcludesTheirIDsFromAddresses() throws {
+    let shadowed = try #require(IntentBookmark(id: "a", title: "Other", url: "https://example.invalid/docs"))
+    let first = try #require(IntentBookmark(id: "b", title: "First", url: "https://example.invalid/docs/1"))
+    let second = try #require(IntentBookmark(id: "b", title: "Second", url: "https://example.invalid/docs/2"))
+    let title = try #require(IntentBookmark(id: "a", title: "Docs", url: "https://example.invalid/"))
+    let bookmarks = [shadowed, first, second, title, title]
+
+    #expect(BookmarkCatalog.matching("docs", in: bookmarks, limit: 1) == [title])
+    #expect(BookmarkCatalog.matching("docs", in: bookmarks, limit: 3) == [title, title, first])
+    #expect(BookmarkCatalog.matching("docs", in: bookmarks, limit: 50) == [title, title, first, second])
+  }
+
+  @Test func matchingCleansQueriesAndBoundsEmptyAndLocalizedResults() throws {
+    let first = try #require(IntentBookmark(id: "a", title: "Other", url: "https://example.invalid/"))
+    let cafe = try #require(IntentBookmark(id: "b", title: "Café", url: "https://example.invalid/b"))
+    let bookmarks = [first, cafe]
+
+    #expect(BookmarkCatalog.matching(" \n\u{202E}", in: bookmarks, limit: 1) == [first])
+    #expect(BookmarkCatalog.matching(" ca\u{202E}fe ", in: bookmarks, limit: 1) == [cafe])
+    #expect(BookmarkCatalog.matching("Café", in: bookmarks, limit: -1).isEmpty)
+    #expect(BookmarkCatalog.matching("", in: bookmarks, limit: 0).isEmpty)
+  }
+
   @Test func theCatalogReusesAFreshWalk() async {
     var walks = 0
     var clock = ContinuousClock.now
