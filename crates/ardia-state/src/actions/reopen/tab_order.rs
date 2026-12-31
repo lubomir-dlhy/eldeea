@@ -25,15 +25,9 @@ impl<'a> TabOrder<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::hint::black_box;
-    use std::time::Instant;
 
     fn scan(snapshot: &[TabId], tabs: &mut [TabId]) {
         tabs.sort_by_key(|id| snapshot.iter().position(|t| t == id).unwrap_or(usize::MAX));
-    }
-
-    fn indexed(snapshot: &[TabId], tabs: &mut [TabId]) {
-        TabOrder::new(snapshot).sort(tabs);
     }
 
     #[test]
@@ -58,54 +52,6 @@ mod tests {
                 order.sort(&mut actual);
                 assert_eq!(actual, expected);
             }
-        }
-    }
-
-    #[test]
-    #[ignore = "run optimized with --ignored --nocapture"]
-    fn benchmark_undo_order() {
-        for (size, moved, repeats) in [
-            (12, false, 5000),
-            (500, false, 10),
-            (1000, false, 4),
-            (2000, false, 1),
-            (2000, true, 1),
-            (5000, false, 1),
-        ] {
-            let snapshot: Vec<_> = (0..size)
-                .map(|i| TabId::new(format!("tab-{i:08}")))
-                .collect();
-            let mut input = snapshot.clone();
-            if moved {
-                input.rotate_left(1);
-            }
-            let measure = |sort: fn(&[TabId], &mut [TabId])| {
-                let mut batch = vec![input.clone(); repeats];
-                let start = Instant::now();
-                for tabs in &mut batch {
-                    sort(black_box(&snapshot), black_box(tabs));
-                }
-                let ns = start.elapsed().as_nanos() / repeats as u128;
-                assert!(batch.iter().all(|tabs| tabs == &snapshot));
-                ns
-            };
-            let mut before = [0; 11];
-            let mut after = [0; 11];
-            for i in 0..11 {
-                if i % 2 == 0 {
-                    before[i] = measure(scan);
-                    after[i] = measure(indexed);
-                } else {
-                    after[i] = measure(indexed);
-                    before[i] = measure(scan);
-                }
-            }
-            before.sort_unstable();
-            after.sort_unstable();
-            println!(
-                "{size} moved={moved} scan={} ns indexed={} ns",
-                before[5], after[5]
-            );
         }
     }
 }
