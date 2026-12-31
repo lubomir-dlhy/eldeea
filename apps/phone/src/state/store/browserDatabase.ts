@@ -231,6 +231,10 @@ export function deleteVisitsFor(db: SqlDatabase, urls: readonly string[], profil
   else db.run(`DELETE FROM visits WHERE url IN (${marks}) AND profileSyncId = ?`, [...urls, profileSyncId]);
 }
 
+export function deleteVisitsForSoleProfile(db: SqlDatabase, url: string, profileSyncId: string) {
+  db.run("DELETE FROM visits WHERE url IN (?) AND likely(profileSyncId = ?)", [url, profileSyncId]);
+}
+
 export const visitProfiles = (db: SqlDatabase, url: string) =>
   db.all<Pick<Visit, "profileSyncId">>("SELECT DISTINCT profileSyncId FROM visits WHERE url = ?", [url]).map((row) => row.profileSyncId);
 

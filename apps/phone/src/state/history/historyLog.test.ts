@@ -231,3 +231,60 @@ test("pruning when no visit is old enough keeps the summary without re-reading h
   assert.deepEqual(log.summary(), fresh());
   assert.equal(rereads(), 1);
 });
+
+test("space deletion hints only a URL unique to one named profile before membership filtering", () => {
+  const { db, log } = world({});
+  const deletes: string[] = [];
+  const run = db.run;
+  db.run = (sql, params) => {
+    if (sql.startsWith("DELETE FROM visits")) deletes.push(sql);
+    run(sql, params);
+  };
+  const url = URLS[0]!;
+  for (const profile of ["home", "work", null, "work"]) log.record(url, "", "link", profile, 1);
+  log.removeVisitsInSpace(url, (profile) => profile === "home");
+  log.removeVisitsInSpace(url, (profile) => profile === null);
+  assert.deepEqual(log.search("").map((visit) => visit.profileSyncId), ["work", "work"]);
+  const revision = log.revision();
+  log.removeVisitsInSpace(url, () => false);
+  assert.equal(log.revision(), revision);
+  log.removeVisitsInSpace(url, () => true);
+  assert.equal(log.revision(), revision + 1);
+  assert.deepEqual(log.search(""), []);
+  log.record(url, "", "link", null, 2);
+  log.removeVisitsInSpace(url, () => true);
+  assert.deepEqual(log.search(""), []);
+  assert.deepEqual(deletes.map((sql) => sql.includes("likely(")), [false, false, true, false]);
+  db.close();
+});
+
+test("space deletion keeps the profile predicate if membership checking adds a visit", () => {
+  const { db, log } = world({});
+  const url = URLS[0]!;
+  log.record(url, "", "link", "work", 1);
+  log.removeVisitsInSpace(url, () => {
+    log.record(url, "", "link", "home", 2);
+    return true;
+  });
+  assert.deepEqual(log.search("").map((visit) => visit.profileSyncId), ["home"]);
+  db.close();
+});
+
+for (const profiles of [["work", "work"], ["home", "work"]]) {
+  test(`a failed space deletion rolls back visits for ${profiles.join(", ")} and keeps the summary`, () => {
+    const { db, log } = world({});
+    const url = URLS[0]!;
+    for (const profile of profiles) log.record(url, "", "link", profile, 1);
+    const summary = log.summary();
+    const revision = log.revision();
+    db.exec(
+      "CREATE TRIGGER fail_second BEFORE DELETE ON visits WHEN (SELECT count(*) FROM visits) = 1 " +
+        "BEGIN SELECT RAISE(ABORT, 'failed delete'); END",
+    );
+    assert.throws(() => log.removeVisitsInSpace(url, () => true), /failed delete/);
+    assert.equal(log.search("").length, 2);
+    assert.equal(log.revision(), revision);
+    assert.equal(log.summary(), summary);
+    db.close();
+  });
+}
