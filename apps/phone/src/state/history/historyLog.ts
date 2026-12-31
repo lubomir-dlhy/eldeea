@@ -5,6 +5,7 @@ import {
   deleteVisitsBefore,
   deleteVisitsEverywhere,
   deleteVisitsFor,
+  deleteVisitsForSoleProfile,
   deleteVisitsSince,
   distinctVisitUrls,
   insertVisit,
@@ -13,7 +14,7 @@ import {
   readVisitsBefore,
   searchVisits,
   updateVisit,
-  visitProfiles,
+  visitProfilesForDeletion,
   type Visit,
   type VisitCursor,
   type VisitTransition,
@@ -133,10 +134,14 @@ export function createHistoryLog(db: SqlDatabase, limits: HistoryLogLimits = {})
       resetAfterDelete();
     },
     removeVisitsInSpace(url, belongs) {
-      const profiles = visitProfiles(db, url).filter(belongs);
+      const { profiles: allProfiles, hintUrl } = visitProfilesForDeletion(db, url);
+      const profiles = allProfiles.filter(belongs);
       if (!profiles.length) return;
       db.transaction(() => {
-        for (const profile of profiles) deleteVisitsFor(db, [url], profile);
+        for (const profile of profiles) {
+          if (hintUrl && profile !== null) deleteVisitsForSoleProfile(db, url, profile);
+          else deleteVisitsFor(db, [url], profile);
+        }
       });
       resetAfterDelete();
     },
