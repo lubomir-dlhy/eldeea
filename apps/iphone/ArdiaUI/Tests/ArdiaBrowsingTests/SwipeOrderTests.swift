@@ -51,4 +51,22 @@ import Testing
     #expect(recent == ["t2", "t4", "t5", "t7", "t8", "t10", "t11"])
     #expect(SwipeOrder.recent(tabs, excluding: "t1", scope: .unsplit).count == 8)
   }
+
+  @Test func `recent tabs match filtering before the limit even when matches are sparse`() {
+    let tabs = (0..<80).map { (index: Int) -> CoreTab in
+      CoreTab(
+        id: "t\(index)", url: "", title: "", isPrivate: index == 1,
+        spaceId: index % 9 == 0 ? "work" : "home", lastActiveMs: Int64(80 - index))
+    }
+    let work = SpaceScope(current: "work", defaultId: "home", known: ["home", "work"])
+    for scope in [SpaceScope.unsplit, work] {
+      for id in ["t0", "t1", "t72", "missing"] {
+        let expected = tabs.filter { $0.id != id && scope.contains($0) }.prefix(8)
+        #expect(SwipeOrder.recent(tabs, excluding: id, scope: scope) == Array(expected))
+      }
+    }
+    let empty = SpaceScope(current: "other", defaultId: "home", known: ["home", "work", "other"])
+    #expect(SwipeOrder.recent(tabs, excluding: "t1", scope: empty).isEmpty)
+    #expect(SwipeOrder.recent([], excluding: "missing", scope: work).isEmpty)
+  }
 }

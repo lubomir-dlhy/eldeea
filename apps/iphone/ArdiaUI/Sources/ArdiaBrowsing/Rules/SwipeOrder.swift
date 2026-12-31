@@ -18,7 +18,12 @@ nonisolated enum SwipeOrder {
   static let recentLimit = 8
 
   static func recent(_ byRecency: [CoreTab], excluding id: String, scope: SpaceScope) -> [CoreTab] {
-    Array(byRecency.filter { $0.id != id && scope.contains($0) }.prefix(recentLimit))
+    var recent: [CoreTab] = []
+    for tab in byRecency where tab.id != id && scope.contains(tab) {
+      recent.append(tab)
+      if recent.count == recentLimit { break }
+    }
+    return recent
   }
 
   static func line(_ live: [CoreTab], frozen: [String]?) -> [CoreTab] {
