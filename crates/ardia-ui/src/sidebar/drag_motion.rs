@@ -1,9 +1,12 @@
+mod gap;
+
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use ardia_state::{GroupId, TabId};
 use ardia_theme::layout::sidebar;
+use gap::resolve_top;
 use gpui::{
     AnchoredPositionMode, AnyElement, App, Bounds, IntoElement, ParentElement, Pixels, Point,
     Window, anchored, deferred, div, point, size,
@@ -223,18 +226,7 @@ pub fn shown_top(
     gap: Option<&DropSpot>,
     m: Metrics,
 ) -> f32 {
-    let anchor = |tab: &TabId| frames.iter().find(|f| &f.tab == tab).map(|f| f.top);
-    let opened = match gap {
-        Some(DropSpot::BeforeRow(t)) => anchor(t).is_some_and(|top| top <= frame.top),
-        Some(DropSpot::AfterRow(t)) => group_tail(frames, t).is_some_and(|f| f.top < frame.top),
-        Some(DropSpot::PinnedEnd) => !frame.pinned_section,
-        _ => false,
-    };
-    let mut dy = if opened { m.pitch } else { 0.0 };
-    if gap.is_some() && source.is_some_and(|s| s.top < frame.top) {
-        dy -= m.pitch;
-    }
-    frame.top + dy
+    resolve_top(frames, gap, m)(frame, source)
 }
 
 pub fn aim_rows(
@@ -276,7 +268,8 @@ fn aim_among(
     m: Metrics,
     section_end: Option<f32>,
 ) -> Option<DropSpot> {
-    let top = |f: &RowFrame| shown_top(f, frames, source, gap, m);
+    let resolved = resolve_top(frames, gap, m);
+    let top = |f: &RowFrame| resolved(f, source);
     let mid = |f: &RowFrame| top(f) + m.height / 2.0;
     let held = |spots: &[DropSpot]| gap.is_some_and(|g| spots.contains(g));
     let Some(at) = among.iter().position(|f| mid(f) > y) else {
@@ -304,9 +297,8 @@ fn aim_among(
         if !above.open_group && above.lane != below.lane {
             let mut spots = levels_after(frames, above, below.lane.group.as_ref());
             spots.push(DropSpot::BeforeRow(below.tab.clone()));
-            let opens = |f: &RowFrame| {
-                shown_top(f, frames, None, gap, m) - shown_top(f, frames, None, None, m)
-            };
+            let unshifted = resolve_top(frames, None, m);
+            let opens = |f: &RowFrame| resolved(f, None) - unshifted(f, None);
             let from = mid(above);
             let to = if gap.is_none() || opens(below) > opens(above) {
                 let lifted = source.is_some_and(|s| above.top < s.top && s.top < below.top);
@@ -374,8 +366,9 @@ pub fn split_hit(
     pointer: Point<f32>,
     m: Metrics,
 ) -> Option<(TabId, SplitHalf)> {
+    let resolved = resolve_top(frames, gap, m);
     frames.iter().find_map(|f| {
-        let top = shown_top(f, frames, source, gap, m);
+        let top = resolved(f, source);
         let inside_x = pointer.x >= f.left && pointer.x <= f.left + f.width;
         let band = pointer.y > top + m.height * 0.25 && pointer.y < top + m.height * 0.75;
         (f.splits && inside_x && band).then(|| {
@@ -932,6 +925,53 @@ mod tests {
         Metrics {
             pitch: 37.0,
             height: 34.0,
+        }
+    }
+
+    #[test]
+    fn resolved_tops_match_per_row_gap_lookup() {
+        let mut inner = frame("~group:inner", 37.1, true);
+        inner.lane.group = Some(GroupId::new("outer"));
+        let mut child = frame("child", 74.1, true);
+        child.lane.group = Some(GroupId::new("inner"));
+        let frames = [
+            frame("~group:outer", 0.1, true),
+            inner,
+            child,
+            frame("peer", 74.1, false),
+            frame("next", 111.1, false),
+        ];
+        for gap in [
+            None,
+            Some(DropSpot::RowsEnd),
+            Some(DropSpot::PinnedEnd),
+            Some(DropSpot::BeforeRow(TabId::new("child"))),
+            Some(DropSpot::AfterRow(TabId::new("~group:outer"))),
+            Some(DropSpot::BeforeRow(TabId::new("missing"))),
+            Some(DropSpot::AfterRow(TabId::new("missing"))),
+        ] {
+            let gap = gap.as_ref();
+            let top = resolve_top(&frames, gap, m());
+            for f in &frames {
+                let opened = match gap {
+                    Some(DropSpot::BeforeRow(t)) => frames
+                        .iter()
+                        .find(|row| &row.tab == t)
+                        .is_some_and(|row| row.top <= f.top),
+                    Some(DropSpot::AfterRow(t)) => {
+                        group_tail(&frames, t).is_some_and(|tail| tail.top < f.top)
+                    }
+                    Some(DropSpot::PinnedEnd) => !f.pinned_section,
+                    _ => false,
+                };
+                for source in [None, Some(&frames[0]), Some(&frames[2])] {
+                    let mut dy = if opened { m().pitch } else { 0.0 };
+                    if gap.is_some() && source.is_some_and(|s| s.top < f.top) {
+                        dy -= m().pitch;
+                    }
+                    assert_eq!(top(f, source).to_bits(), (f.top + dy).to_bits());
+                }
+            }
         }
     }
 
