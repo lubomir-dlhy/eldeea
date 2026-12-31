@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { closeAllTabs, deckOrder, deleteArchived, emptyTabs, launchTabs, openTab, reopenLastClosed, restoreArchived, selectTab, type TabsData } from "./tabsState.ts";
-import type { BrowserTab } from "./tabModels.ts";
+import { POSITION_STEP, type BrowserTab } from "./tabModels.ts";
 
 test("undoing Close All puts the tabs back in the deck order they had, with the front card in front", () => {
   let data: TabsData = emptyTabs();
@@ -75,4 +75,42 @@ test("Close All Undo selects the highest ranked survivor when the front tab was 
   assert.deepEqual(deckOrder(relaunched).map((tab) => tab.id), ["d", "a", "c"]);
   assert.equal(relaunched.selectedId, "c");
   assert.deepEqual(deckOrder(relaunched).map((tab) => tab.lastActive), [28, 29, 30]);
+});
+
+test("Close All Undo advances the end after each clash with another Space and uses loaded archive edits", () => {
+  const seed = openTab(emptyTabs(), { url: "https://example.invalid/", origin: "typed", isPrivate: false }, 0, "other").tab;
+  const other = { ...seed, profileSyncId: "work" };
+  const tabs = ["a", "b", "c"].map((id, i) => ({ ...seed, id, position: i * POSITION_STEP, lastActive: i + 1 }));
+  const spaces = { current: "home", defaultId: "home", known: ["home", "work"] };
+  const closed = closeAllTabs({ ...launchTabs([other, ...tabs], 7), spaces }, 10);
+  const updated = { ...closed.put[1]!, title: "edited", position: -1 };
+  const prior = { ...seed, id: "prior", archivedAt: 1 };
+  for (const archive of [null, [updated, prior]]) {
+    const { change, reopened } = reopenLastClosed({ ...closed.data, archive }, 20);
+    assert.deepEqual(change.data.open.map((t) => t.id), ["other", "a", "b", "c"]);
+    assert.deepEqual(reopened.map((t) => t.position), [POSITION_STEP, 2 * POSITION_STEP, 3 * POSITION_STEP]);
+    assert.equal(reopened[1]!.title, archive ? "edited" : seed.title);
+    assert.equal(change.data.archivedCount, 7);
+    assert.deepEqual(change.data.archive, archive ? [prior] : null);
+    assert.deepEqual(change.put.map((t) => t.id), ["c", "a", "b"]);
+    assert.equal(change.data.selectedId, "c");
+    reopened.forEach((tab, i) => assert.equal(tab, change.data.open[i + 1]));
+  }
+});
+
+test("group undo keeps the first repeated snapshot and refreshes already open objects", () => {
+  const first = openTab(emptyTabs(), { url: "https://example.invalid/", origin: "typed", isPrivate: false }, 1, "a").tab;
+  const second = { ...first, id: "b", position: POSITION_STEP, lastActive: 2 };
+  const closed = closeAllTabs(launchTabs([first, second], 0), 10).data;
+  closed.undo[0]!.tabs.push({ tab: { ...first, position: 99, title: "later" }, wasSelected: false });
+  const result = reopenLastClosed(closed, 20);
+  assert.deepEqual(result.reopened.map((t) => t.position), [0, POSITION_STEP]);
+  assert.equal(result.reopened[0]!.title, first.title);
+  const restored = result.change.data.open;
+  const archive = [{ ...first, id: "prior", archivedAt: 5 }];
+  const again = reopenLastClosed({ ...closed, open: restored, archive, archivedCount: 1 }, 20);
+  assert.deepEqual(again.reopened, []);
+  assert.equal(again.change.data.archive, archive);
+  assert.notEqual(again.change.data.open[0], restored[0]);
+  assert.equal(again.change.put[1], again.change.data.open[0]);
 });
