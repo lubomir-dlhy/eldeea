@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { stripTypeScriptTypes } from "node:module";
 import { POSITION_STEP } from "../src/state/tabs/tabModels.ts";
-import { closeAllTabs, emptyTabs, launchTabs, openTab, reopenLastClosed } from "../src/state/tabs/tabsState.ts";
+import { closeAllTabs, emptyTabs, launchTabs, openTab, reopenLastClosed, restoreArchived } from "../src/state/tabs/tabsState.ts";
 
 const base = process.argv[2] ?? "origin/main";
 const source = execFileSync("git", ["show", `${base}:apps/phone/src/state/tabs/tabsState.ts`], { encoding: "utf8", cwd: new URL(".", import.meta.url) });
@@ -19,10 +19,44 @@ function fixture(count, prior) {
   return closeAllTabs({ ...launchTabs(open, prior), archive }, 10000).data;
 }
 
-function compare(data) {
+function identities(input, { change, reopened }) {
+  const refs = new Map();
+  const index = (value) => {
+    if (!refs.has(value)) refs.set(value, refs.size);
+    return refs.get(value);
+  };
+  return [input.open, input.archive, input.privates, input.undo.flatMap((group) => group.tabs.map((entry) => entry.tab)),
+    change.data.open, change.data.archive, change.data.privates, change.put, reopened].map((rows) => [index(rows), rows?.map(index)]);
+}
+
+function compare(data, only) {
   const original = structuredClone(data);
-  assert.deepEqual(reopenLastClosed(data, 11000), before(original, 11000));
+  const expected = before(original, 11000, only);
+  const actual = reopenLastClosed(data, 11000, only);
+  assert.deepEqual(actual, expected);
+  assert.deepEqual(identities(data, actual), identities(original, expected));
   assert.deepEqual(data, original);
+}
+
+for (let i = 0; i < 32; i++) {
+  const spaces = { current: "home", defaultId: "home", known: ["home", "work"] };
+  const open = Array.from({ length: 24 }, (_, j) => ({ ...tab(j), profileSyncId: j % 3 ? "home" : "work" }));
+  const closed = closeAllTabs({ ...launchTabs(open, 0), spaces, archive: [] }, 10000);
+  const data = restoreArchived(closed.data, closed.put[i % 16], 10500).data;
+  data.archive = data.archive.filter((_, j) => (j + i) % 3);
+  data.open.push({ ...tab(100), position: data.open.at(-1).position + POSITION_STEP });
+  data.spaces = { ...spaces, current: i % 2 ? "work" : "home" };
+  compare(data, data.closeSerial);
+  compare(data, data.closeSerial - 1);
+  const group = data.undo.at(-1);
+  const first = group.tabs[(i + 1) % 16];
+  group.tabs.push({ ...first, tab: { ...first.tab, position: -100, title: "duplicate" } });
+  data.archive.push({ ...data.archive[0], title: "duplicate archive row" });
+  compare(data);
+  data.archive = null;
+  compare(data);
+  data.open.reverse();
+  compare(data);
 }
 
 for (let i = 1; i <= 96; i++) {
@@ -36,6 +70,8 @@ for (let i = 1; i <= 96; i++) {
     tab.lastActive = j % 3;
   });
   compare(data);
+  const restored = reopenLastClosed(data, 11000).change.data;
+  compare({ ...restored, undo: data.undo });
 }
 
 function time(fn, data, runs) {

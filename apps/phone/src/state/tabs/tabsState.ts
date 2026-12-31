@@ -337,12 +337,19 @@ export const isLastClosed = (data: Pick<TabsData, "undo" | "closeSerial">, id: n
 
 function reopenGroup(data: TabsData, group: ClosedGroup, stamps: Map<string, number>, now: number) {
   const pending = new Map<string, BrowserTab>();
-  for (const { tab } of group.tabs) pending.set(tab.id, tab);
+  for (const { tab } of group.tabs) {
+    if (!Number.isFinite(tab.position)) return null;
+    if (!pending.has(tab.id)) pending.set(tab.id, tab);
+  }
   const positions = new Set<number>();
+  let last: number | undefined;
   for (const tab of data.open) {
+    if (!Number.isFinite(tab.position) || (last !== undefined && tab.position < last)) return null;
+    last = tab.position;
     pending.delete(tab.id);
     positions.add(tab.position);
   }
+  if (!pending.size) return { data, reopened: [] };
   const current = new Map<string, BrowserTab>();
   let removed = pending.size;
   const archive = data.archive?.filter((tab) => {
@@ -352,7 +359,6 @@ function reopenGroup(data: TabsData, group: ClosedGroup, stamps: Map<string, num
     return false;
   }) ?? null;
 
-  let last = data.open.at(-1)?.position;
   const reopened: BrowserTab[] = [];
   for (const [id, tab] of pending) {
     const position: number = positions.has(tab.position) && last !== undefined ? last + POSITION_STEP : tab.position;
@@ -369,16 +375,17 @@ export function reopenLastClosed(data: TabsData, now: number, only?: number): { 
   if (!group || (only !== undefined && !isLastClosed(data, only))) return { change: unchanged(data), reopened: [] };
   let next: TabsData = { ...data, undo: data.undo.slice(0, -1) };
   const stamps = freshStamps(group, now);
-  let reopened: BrowserTab[] = [];
-  if (group.tabs.length > 1) {
-    ({ data: next, reopened } = reopenGroup(next, group, stamps, now));
+  const batch = group.tabs.length > 1 ? reopenGroup(next, group, stamps, now) : null;
+  const reopened = batch?.reopened ?? [];
+  if (batch) {
+    next = batch.data;
   } else {
-    const closed = group.tabs[0]?.tab;
-    if (closed && !next.open.some((t) => t.id === closed.id)) {
-      const current = data.archive?.find((t) => t.id === closed.id) ?? closed;
-      const clash = next.open.some((t) => t.position === closed.position);
+    for (const closed of group.tabs) {
+      if (next.open.some((t) => t.id === closed.tab.id)) continue;
+      const current = data.archive?.find((t) => t.id === closed.tab.id) ?? closed.tab;
+      const clash = next.open.some((t) => t.position === closed.tab.position);
       const end = next.open.length ? next.open[next.open.length - 1]!.position + POSITION_STEP : 0;
-      const tab = { ...current, archivedAt: null, lastActive: now, position: clash ? end : closed.position };
+      const tab = { ...current, archivedAt: null, lastActive: stamps.get(closed.tab.id) ?? now, position: clash ? end : closed.tab.position };
       next = { ...unarchive(next, [tab]), open: insertSorted(next.open, tab) };
       reopened.push(tab);
     }
@@ -389,7 +396,7 @@ export function reopenLastClosed(data: TabsData, now: number, only?: number): { 
   const open = selected.data.open.map((tab) => {
     const lastActive = stamps.get(tab.id);
     if (lastActive === undefined) return tab;
-    const fresh = tab.lastActive === lastActive ? tab : { ...tab, lastActive };
+    const fresh = { ...tab, lastActive };
     put.set(tab.id, fresh);
     return fresh;
   });

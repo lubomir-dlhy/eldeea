@@ -759,3 +759,28 @@ test("Reduce Motion allows touches when its live fade begins without interruptin
   assert.deepEqual(landings, [{ id: "a", interrupted: false }]);
   motion.endDeckPull();
 });
+
+test("failed Close All undo rolls back every row and retries the complete group", (t) => {
+  const { tabs, database } = shareAddHarness(t);
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 11000 });
+  const db = database.tabDatabase();
+  let data = tabsState.emptyTabs();
+  for (const id of ["a", "b", "c"]) {
+    data = tabsState.openTab(data, { url: "https://example.invalid/", origin: "typed", isPrivate: false }, data.open.length, id).change.data;
+  }
+  const closed = tabsState.closeAllTabs(data, 10000);
+  browserDatabase.writeTabs(db, closed.put, []);
+  tabs.useTabs.setState(closed.data);
+  db.exec("CREATE TEMP TRIGGER fail_second BEFORE INSERT ON tabs WHEN NEW.id = 'a' AND EXISTS (SELECT 1 FROM tabs WHERE id = 'c' AND archivedAt IS NULL) BEGIN SELECT RAISE(ABORT, 'undo failed'); END");
+  assert.equal(tabs.reopenClosedTab(closed.data.closeSerial)?.id, "c");
+  assert.equal(tabs.tabWritesPending(), true);
+  assert.deepEqual(browserDatabase.readOpenTabs(db), []);
+  assert.equal(browserDatabase.countArchivedTabs(db), 3);
+  db.exec("DROP TRIGGER fail_second");
+  assert.equal(tabs.flushTabWrites(), true);
+  assert.equal(tabs.tabWritesPending(), false);
+  assert.equal(browserDatabase.countArchivedTabs(db), 0);
+  const reloaded = tabsState.launchTabs(browserDatabase.readOpenTabs(db), 0);
+  assert.deepEqual(reloaded.open, tabs.currentTabs().open);
+  assert.equal(reloaded.selectedId, "c");
+});

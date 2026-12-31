@@ -97,3 +97,20 @@ test("Close All Undo advances the end after each clash with another Space and us
     reopened.forEach((tab, i) => assert.equal(tab, change.data.open[i + 1]));
   }
 });
+
+test("group undo keeps the first repeated snapshot and refreshes already open objects", () => {
+  const first = openTab(emptyTabs(), { url: "https://example.invalid/", origin: "typed", isPrivate: false }, 1, "a").tab;
+  const second = { ...first, id: "b", position: POSITION_STEP, lastActive: 2 };
+  const closed = closeAllTabs(launchTabs([first, second], 0), 10).data;
+  closed.undo[0]!.tabs.push({ tab: { ...first, position: 99, title: "later" }, wasSelected: false });
+  const result = reopenLastClosed(closed, 20);
+  assert.deepEqual(result.reopened.map((t) => t.position), [0, POSITION_STEP]);
+  assert.equal(result.reopened[0]!.title, first.title);
+  const restored = result.change.data.open;
+  const archive = [{ ...first, id: "prior", archivedAt: 5 }];
+  const again = reopenLastClosed({ ...closed, open: restored, archive, archivedCount: 1 }, 20);
+  assert.deepEqual(again.reopened, []);
+  assert.equal(again.change.data.archive, archive);
+  assert.notEqual(again.change.data.open[0], restored[0]);
+  assert.equal(again.change.put[1], again.change.data.open[0]);
+});
