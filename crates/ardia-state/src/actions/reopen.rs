@@ -1,5 +1,7 @@
 use super::*;
 
+mod tab_order;
+
 pub const CLEAR_SELECTED_TAB_CLOSES: &str = "clear_selected_tab_closes";
 
 impl Tx<'_> {
@@ -174,15 +176,14 @@ impl Tx<'_> {
         closed
             .tabs
             .retain(|c| !snapshot.closed_entry_ids.contains(&c.id));
+        let order = tab_order::TabOrder::new(&snapshot.tab_order);
         let mut restored = Vec::new();
         for entry in &snapshot.entries {
             let original = entry
                 .tab_id
                 .clone()
                 .filter(|id| !self.s.tabs.contains_key(id));
-            let index = original
-                .as_ref()
-                .and_then(|id| snapshot.tab_order.iter().position(|t| t == id));
+            let index = original.as_ref().and_then(|id| order.position(id));
             let Ok(new) = self.new_tab(
                 window,
                 NewTab {
@@ -293,9 +294,7 @@ impl Tx<'_> {
             }
         }
         if let Some(w) = self.window_mut(window) {
-            let order = &snapshot.tab_order;
-            w.tab_ids
-                .sort_by_key(|t| order.iter().position(|o| o == t).unwrap_or(usize::MAX));
+            order.sort(&mut w.tab_ids);
         }
         self.reorder_window(window);
         if let Some(selected) = snapshot
