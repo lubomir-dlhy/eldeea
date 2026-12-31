@@ -994,6 +994,9 @@ test("bookmarks added on the iPhone land after the last of Other Bookmarks, and 
   await phone.cycle();
   companionAddBookmark({ profile: P1, key: "55555555-5555-4555-8555-555555555555", u: "https://saved.example/", t: "Saved", at: folder.now });
   companionAddBookmark({ profile: P3, key: "66666666-6666-4666-8666-666666666666", u: "https://saved2.example/", t: "Saved two", at: folder.now });
+  phone.failWrite = "before";
+  await assert.rejects(phone.cycle(), /disk full/);
+  phone.failWrite = null;
   await phone.cycle();
   await mac.sync();
   const first = mac.store[s1]!.get("bm:55555555-5555-4555-8555-555555555555") as { p: string; pos: string };
