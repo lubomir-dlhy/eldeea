@@ -2655,13 +2655,15 @@ function bookmarksAdapter(ctx                 )          {
         .map(([k, v]) => [(v                 ).pos, k]         )
         .sort((a, z) => (a[0] < z[0] ? -1 : a[0] > z[0] ? 1 : a[1] < z[1] ? -1 : 1))
         .map(([pos]) => pos                      );
+      let nextPosition = otherPositions.length;
+      for (const o of ops) {
+        if (o.op === "add" && o.value.pos === undefined) otherPositions.push(undefined);
+      }
+      const positions = otherPositions.length > nextPosition ? assignPositions(otherPositions) : [];
       for (const o of ops) {
         const key = `bm:${o.key}`;
         if (o.op === "add") {
-          if (o.value.pos === undefined) {
-            o.value.pos = assignPositions([...otherPositions, undefined]).at(-1) ;
-            otherPositions.push(o.value.pos);
-          }
+          if (o.value.pos === undefined) o.value.pos = positions[nextPosition++] ;
           const record = remote(key);
           if (record !== undefined && (record === null || sameValue(record, o.value))) {
             settled.add(o.key);
