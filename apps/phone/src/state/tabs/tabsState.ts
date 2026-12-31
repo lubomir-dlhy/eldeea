@@ -335,29 +335,65 @@ export const closedBy = (before: Pick<TabsData, "undo">, after: Pick<TabsData, "
 
 export const isLastClosed = (data: Pick<TabsData, "undo" | "closeSerial">, id: number): boolean => data.closeSerial === id && lastClosed(data)?.id === id;
 
+function reopenGroup(data: TabsData, group: ClosedGroup, stamps: Map<string, number>, now: number) {
+  const pending = new Map<string, BrowserTab>();
+  for (const { tab } of group.tabs) pending.set(tab.id, tab);
+  const positions = new Set<number>();
+  for (const tab of data.open) {
+    pending.delete(tab.id);
+    positions.add(tab.position);
+  }
+  const current = new Map<string, BrowserTab>();
+  let removed = pending.size;
+  const archive = data.archive?.filter((tab) => {
+    if (!pending.has(tab.id)) return true;
+    if (current.has(tab.id)) removed++;
+    else current.set(tab.id, tab);
+    return false;
+  }) ?? null;
+
+  let last = data.open.at(-1)?.position;
+  const reopened: BrowserTab[] = [];
+  for (const [id, tab] of pending) {
+    const position: number = positions.has(tab.position) && last !== undefined ? last + POSITION_STEP : tab.position;
+    positions.add(position);
+    if (last === undefined || position > last) last = position;
+    reopened.push({ ...(current.get(id) ?? tab), archivedAt: null, lastActive: stamps.get(id) ?? now, position });
+  }
+  const open = [...data.open, ...reopened].sort((a, b) => a.position - b.position);
+  return { data: { ...data, open, archive, archivedCount: Math.max(0, data.archivedCount - removed) }, reopened };
+}
+
 export function reopenLastClosed(data: TabsData, now: number, only?: number): { change: TabsChange; reopened: BrowserTab[] } {
   const group = lastClosed(data);
   if (!group || (only !== undefined && !isLastClosed(data, only))) return { change: unchanged(data), reopened: [] };
   let next: TabsData = { ...data, undo: data.undo.slice(0, -1) };
-  const reopened: BrowserTab[] = [];
   const stamps = freshStamps(group, now);
-  for (const closed of group.tabs) {
-    if (next.open.some((t) => t.id === closed.tab.id)) continue;
-    const current = data.archive?.find((t) => t.id === closed.tab.id) ?? closed.tab;
-    const clash = next.open.some((t) => t.position === closed.tab.position);
-    const end = next.open.length ? next.open[next.open.length - 1]!.position + POSITION_STEP : 0;
-    const tab = { ...current, archivedAt: null, lastActive: stamps.get(closed.tab.id) ?? now, position: clash ? end : closed.tab.position };
-    next = { ...unarchive(next, [tab]), open: insertSorted(next.open, tab) };
-    reopened.push(tab);
+  let reopened: BrowserTab[] = [];
+  if (group.tabs.length > 1) {
+    ({ data: next, reopened } = reopenGroup(next, group, stamps, now));
+  } else {
+    const closed = group.tabs[0]?.tab;
+    if (closed && !next.open.some((t) => t.id === closed.id)) {
+      const current = data.archive?.find((t) => t.id === closed.id) ?? closed;
+      const clash = next.open.some((t) => t.position === closed.position);
+      const end = next.open.length ? next.open[next.open.length - 1]!.position + POSITION_STEP : 0;
+      const tab = { ...current, archivedAt: null, lastActive: now, position: clash ? end : closed.position };
+      next = { ...unarchive(next, [tab]), open: insertSorted(next.open, tab) };
+      reopened.push(tab);
+    }
   }
   const target = [...stamps.keys()].at(-1) ?? null;
   const selected = target ? selectTab(next, target, now) : unchanged(next);
+  const put = new Map(selected.put.map((tab) => [tab.id, tab]));
   const open = selected.data.open.map((tab) => {
     const lastActive = stamps.get(tab.id);
-    return lastActive === undefined ? tab : { ...tab, lastActive };
+    if (lastActive === undefined) return tab;
+    const fresh = tab.lastActive === lastActive ? tab : { ...tab, lastActive };
+    put.set(tab.id, fresh);
+    return fresh;
   });
-  const fresh = reopened.map((t) => open.find((o) => o.id === t.id) ?? t);
-  return { change: { ...selected, data: { ...selected.data, open }, put: dedupe([...selected.put, ...open.filter((tab) => stamps.has(tab.id))]) }, reopened: fresh };
+  return { change: { ...selected, data: { ...selected.data, open }, put: [...put.values()] }, reopened: reopened.map((tab) => put.get(tab.id)!) };
 }
 
 export function restoreArchived(data: TabsData, archived: BrowserTab, now: number): TabsChange {
