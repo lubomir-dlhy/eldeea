@@ -1,0 +1,230 @@
+{
+ "version": 1,
+ "generatedAt": "2027-01-02T08:27:55.651Z",
+ "defaultBranch": "main",
+ "mainSha": "f2743dac6fb0e395173799066589881c2a5c7896",
+ "autoMergeAllowed": false,
+ "prs": [
+  {
+   "number": 16,
+   "title": "Sync: batch position assignment for queued bookmarks",
+   "url": "https://github.com/lubomir-dlhy/eldeea/pull/16",
+   "author": "lubomir-dlhy",
+   "branch": "10wh/bookmark-positions",
+   "head": "eb77900cebf2548612ccc273777109580d7542a9",
+   "base": "main",
+   "draft": false,
+   "updatedAt": "2027-01-01T15:04:40Z",
+   "gate": "failure",
+   "gateReasons": [
+    "Closes no issue: open one first, then put `Closes #<issue>` in the PR description (CONTRIBUTING.md, Pull requests)",
+    "Not in the merge queue: its author adds the `land` label (`scripts/agent/land <pr>`) once it's done",
+    "Failed: CLA didn't start (run 53015271740: a workflow file error or an Actions policy stops a run before its jobs), Vouch didn't start (run 53015270070: a workflow file error or an Actions policy stops a run before its jobs), iOS / app",
+    "Greptile hasn't reviewed this head (add `greptile-waived` to land without it)"
+   ],
+   "threads": 0,
+   "mergeable": "MERGEABLE",
+   "autoMerge": false,
+   "labels": [
+    "vouch:trusted",
+    "incomplete"
+   ],
+   "stalled": []
+  },
+  {
+   "number": 17,
+   "title": "Phone: restore large tab decks in linear time after search",
+   "url": "https://github.com/lubomir-dlhy/eldeea/pull/17",
+   "author": "lubomir-dlhy",
+   "branch": "10wh/deck-search-order",
+   "head": "598da3b9c5f8f5783a9c770959a30c74ac58e8de",
+   "base": "main",
+   "draft": false,
+   "updatedAt": "2027-01-01T15:04:38Z",
+   "gate": "failure",
+   "gateReasons": [
+    "Closes no issue: open one first, then put `Closes #<issue>` in the PR description (CONTRIBUTING.md, Pull requests)",
+    "Missing before/after visual proof for UI changes (attach a before/after video or screenshots in the PR body): it changes `apps/phone/src/lib/deckGeometry.ts`",
+    "Not in the merge queue: its author adds the `land` label (`scripts/agent/land <pr>`) once it's done",
+    "Failed: CLA didn't start (run 53015333985: a workflow file error or an Actions policy stops a run before its jobs), Vouch didn't start (run 53015335802: a workflow file error or an Actions policy stops a run before its jobs)",
+    "Greptile hasn't reviewed this head (add `greptile-waived` to land without it)"
+   ],
+   "threads": 0,
+   "mergeable": "MERGEABLE",
+   "autoMerge": false,
+   "labels": [
+    "vouch:trusted",
+    "incomplete"
+   ],
+   "stalled": []
+  },
+  {
+   "number": 18,
+   "title": "Speed up single-profile URL deletion in phone history",
+   "url": "https://github.com/lubomir-dlhy/eldeea/pull/18",
+   "author": "lubomir-dlhy",
+   "branch": "10wh/history-url-delete",
+   "head": "3f0be0f5d4c7a97d1674ee6917011af460ccb2fd",
+   "base": "main",
+   "draft": false,
+   "updatedAt": "2027-01-01T15:04:36Z",
+   "gate": "failure",
+   "gateReasons": [
+    "Closes no issue: open one first, then put `Closes #<issue>` in the PR description (CONTRIBUTING.md, Pull requests)",
+    "Missing before/after visual proof for UI changes (attach a before/after video or screenshots in the PR body): it changes `apps/phone/src/state/history/historyLog.ts`, `apps/phone/src/state/store/browserDatabase.ts`",
+    "Not in the merge queue: its author adds the `land` label (`scripts/agent/land <pr>`) once it's done",
+    "Failed: CLA didn't start (run 53038913799: a workflow file error or an Actions policy stops a run before its jobs), Stale pull requests didn't start (run 53038961657: a workflow file error or an Actions policy stops a run before its jobs), Vouch didn't start (run 53038963092: a workflow file error or an Actions policy stops a run before its jobs)",
+    "Greptile hasn't reviewed this head (add `greptile-waived` to land without it)"
+   ],
+   "threads": 0,
+   "mergeable": "MERGEABLE",
+   "autoMerge": false,
+   "labels": [
+    "vouch:trusted",
+    "incomplete"
+   ],
+   "stalled": []
+  },
+  {
+   "number": 19,
+   "title": "Resolve the sidebar drag gap once per hit-test scan",
+   "url": "https://github.com/lubomir-dlhy/eldeea/pull/19",
+   "author": "lubomir-dlhy",
+   "branch": "10wh/sidebar-drag-gap",
+   "head": "1b08ac10ebc6143bc7ff2112c302522e12196e96",
+   "base": "main",
+   "draft": false,
+   "updatedAt": "2027-01-01T15:04:33Z",
+   "gate": "failure",
+   "gateReasons": [
+    "Closes no issue: open one first, then put `Closes #<issue>` in the PR description (CONTRIBUTING.md, Pull requests)",
+    "Missing before/after visual proof for UI changes (attach a before/after video or screenshots in the PR body): it changes `crates/ardia-ui/src/sidebar/drag_motion.rs`, `crates/ardia-ui/src/sidebar/drag_motion/gap.rs`",
+    "Not in the merge queue: its author adds the `land` label (`scripts/agent/land <pr>`) once it's done",
+    "Failed: CLA didn't start (run 53040496625: a workflow file error or an Actions policy stops a run before its jobs), GPUI / GPUI Linux (x64) build, GPUI / GPUI Linux shards, GPUI / GPUI crates, GPUI / GPUI lint (Linux), Stale pull requests didn't start (run 53040515029: a workflow file error or an Actions policy stops a run before its jobs), Vouch didn't start (run 53040518009: a workflow file error or an Actions policy stops a run before its jobs)",
+    "Couldn't check whether it changes UI surfaces: its UI surface check waits until it is vouched and ready to land",
+    "Greptile hasn't reviewed this head (add `greptile-waived` to land without it)"
+   ],
+   "threads": 0,
+   "mergeable": "MERGEABLE",
+   "autoMerge": false,
+   "labels": [
+    "vouch:trusted",
+    "incomplete"
+   ],
+   "stalled": []
+  },
+  {
+   "number": 20,
+   "title": "Batch phone tab restoration when undoing Close All",
+   "url": "https://github.com/lubomir-dlhy/eldeea/pull/20",
+   "author": "lubomir-dlhy",
+   "branch": "10wh/phone-reopen-group",
+   "head": "1a27bceaae53af89e52879f9e5621ef6efee1180",
+   "base": "main",
+   "draft": false,
+   "updatedAt": "2027-01-01T15:04:31Z",
+   "gate": "failure",
+   "gateReasons": [
+    "Closes no issue: open one first, then put `Closes #<issue>` in the PR description (CONTRIBUTING.md, Pull requests)",
+    "Missing before/after visual proof for UI changes (attach a before/after video or screenshots in the PR body): it changes `apps/phone/src/state/tabs/tabsState.ts`",
+    "Not in the merge queue: its author adds the `land` label (`scripts/agent/land <pr>`) once it's done",
+    "Failed: CLA didn't start (run 53040006606: a workflow file error or an Actions policy stops a run before its jobs), Stale pull requests didn't start (run 53040038595: a workflow file error or an Actions policy stops a run before its jobs), Vouch didn't start (run 53040039846: a workflow file error or an Actions policy stops a run before its jobs)",
+    "Greptile hasn't reviewed this head (add `greptile-waived` to land without it)"
+   ],
+   "threads": 0,
+   "mergeable": "MERGEABLE",
+   "autoMerge": false,
+   "labels": [
+    "vouch:trusted",
+    "incomplete"
+   ],
+   "stalled": []
+  },
+  {
+   "number": 21,
+   "title": "Reuse snapshot tab positions when undoing a clear",
+   "url": "https://github.com/lubomir-dlhy/eldeea/pull/21",
+   "author": "lubomir-dlhy",
+   "branch": "10wh/desktop-undo-order",
+   "head": "e8c92579847d87091c21f595de166cf03e9a7a91",
+   "base": "main",
+   "draft": false,
+   "updatedAt": "2027-01-01T15:04:29Z",
+   "gate": "failure",
+   "gateReasons": [
+    "Closes no issue: open one first, then put `Closes #<issue>` in the PR description (CONTRIBUTING.md, Pull requests)",
+    "Not in the merge queue: its author adds the `land` label (`scripts/agent/land <pr>`) once it's done",
+    "Failed: CLA didn't start (run 53040732582: a workflow file error or an Actions policy stops a run before its jobs), GPUI / GPUI Linux (x64) build, GPUI / GPUI Linux shards, GPUI / GPUI crates, GPUI / GPUI lint (Linux), Stale pull requests didn't start (run 53040749116: a workflow file error or an Actions policy stops a run before its jobs), Vouch didn't start (run 53040751614: a workflow file error or an Actions policy stops a run before its jobs)",
+    "Greptile hasn't reviewed this head (add `greptile-waived` to land without it)"
+   ],
+   "threads": 0,
+   "mergeable": "MERGEABLE",
+   "autoMerge": false,
+   "labels": [
+    "vouch:trusted",
+    "incomplete"
+   ],
+   "stalled": []
+  },
+  {
+   "number": 22,
+   "title": "iPhone: stop Shortcuts bookmark matching at the result limit",
+   "url": "https://github.com/lubomir-dlhy/eldeea/pull/22",
+   "author": "lubomir-dlhy",
+   "branch": "10wh/shortcuts-bookmark-match",
+   "head": "d87737ced96101cf468a6e82332e22fcc031d394",
+   "base": "main",
+   "draft": false,
+   "updatedAt": "2027-01-01T15:04:26Z",
+   "gate": "failure",
+   "gateReasons": [
+    "Closes no issue: open one first, then put `Closes #<issue>` in the PR description (CONTRIBUTING.md, Pull requests)",
+    "Not in the merge queue: its author adds the `land` label (`scripts/agent/land <pr>`) once it's done",
+    "Failed: CLA didn't start (run 53041114029: a workflow file error or an Actions policy stops a run before its jobs), Mobile core / XCFramework and Swift package, Vouch didn't start (run 53041111706: a workflow file error or an Actions policy stops a run before its jobs)",
+    "Greptile hasn't reviewed this head (add `greptile-waived` to land without it)"
+   ],
+   "threads": 0,
+   "mergeable": "MERGEABLE",
+   "autoMerge": false,
+   "labels": [
+    "vouch:trusted",
+    "incomplete"
+   ],
+   "stalled": []
+  },
+  {
+   "number": 23,
+   "title": "Stop scanning iPhone recent tabs after eight matches",
+   "url": "https://github.com/lubomir-dlhy/eldeea/pull/23",
+   "author": "lubomir-dlhy",
+   "branch": "10wh/iphone-recent-tabs",
+   "head": "d89ef4d1d0592003291cd3700a1419a163515366",
+   "base": "main",
+   "draft": false,
+   "updatedAt": "2027-01-01T15:04:24Z",
+   "gate": "failure",
+   "gateReasons": [
+    "Closes no issue: open one first, then put `Closes #<issue>` in the PR description (CONTRIBUTING.md, Pull requests)",
+    "Not in the merge queue: its author adds the `land` label (`scripts/agent/land <pr>`) once it's done",
+    "Failed: CLA didn't start (run 53041464873: a workflow file error or an Actions policy stops a run before its jobs), Mobile core / XCFramework and Swift package, Vouch didn't start (run 53041462021: a workflow file error or an Actions policy stops a run before its jobs)",
+    "Greptile hasn't reviewed this head (add `greptile-waived` to land without it)"
+   ],
+   "threads": 0,
+   "mergeable": "MERGEABLE",
+   "autoMerge": false,
+   "labels": [
+    "vouch:trusted",
+    "incomplete"
+   ],
+   "stalled": []
+  }
+ ],
+ "actions": [],
+ "state": {
+  "stalled": {},
+  "jsonTried": {},
+  "visualByHead": {},
+  "uiSurfaceByHead": {},
+  "examinedRuns": []
+ }
+}
